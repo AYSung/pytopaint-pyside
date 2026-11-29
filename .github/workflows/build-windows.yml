@@ -1,0 +1,40 @@
+name: Build Windows Executable
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.12.23"
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install  
+
+      - name: Install dependencies
+        run: uv sync --locked --dev
+
+      - name: Build executable with PyInstaller
+        run: |
+          uv run pyinstaller PytoPaint.spec
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PytoPaint-${{ matrix.os }}
+          path: dist/*
