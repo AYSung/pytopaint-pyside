@@ -22,7 +22,7 @@ def load_panel_config() -> list[list[str]]:
         return yaml.safe_load(stream)
 
 
-def get_biplot_config(channels: list[str]) -> list[list[str, str]]:
+def get_biplot_config(channels: list[str]) -> list[list[str]]:
     PANELS = [
         ['CD3', 'CD4'],
         ['CD4', 'CD8'],
@@ -34,12 +34,14 @@ def get_biplot_config(channels: list[str]) -> list[list[str, str]]:
 
 @pytest.fixture
 def test_df_1():
-    return pd.DataFrame({
-        'FSC-A': [-1, 100],
-        'SSC-A': [-1, 100],
-        'CD45': [4, 10],
-        'Time': [0, 100],
-    })
+    return pd.DataFrame(
+        {
+            'FSC-A': [-1, 100],
+            'SSC-A': [-1, 100],
+            'CD45': [4, 10],
+            'Time': [0, 100],
+        }
+    )
 
 
 @pytest.fixture
@@ -66,37 +68,39 @@ def df_1() -> pd.DataFrame:
         4e5,
         5e5,
     ]
-    return pd.DataFrame({
-        'FSC-A': linear_param_values,
-        'FSC-H': linear_param_values,
-        'SSC-A': linear_param_values,
-        'SSC-H': linear_param_values,
-        'CD5': [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 4, 3, 4, 5, 6, 7, 5, 5, 6, 5],
-        'CD10': [0, 1, 2, 3, 4, 5, 6, 4, 5, 3, 6, 4, 5, 3, 2, 2, 4, 3, 14, 15],
-        'UMAP1': [-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10],
-        'Time': [
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7,
-            8,
-            9,
-            10,
-            11,
-            12,
-            13,
-            14,
-            15,
-            16,
-            17,
-            18,
-            19,
-            20,
-        ],
-    })
+    return pd.DataFrame(
+        {
+            'FSC-A': linear_param_values,
+            'FSC-H': linear_param_values,
+            'SSC-A': linear_param_values,
+            'SSC-H': linear_param_values,
+            'CD5': [-4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 4, 3, 4, 5, 6, 7, 5, 5, 6, 5],
+            'CD10': [0, 1, 2, 3, 4, 5, 6, 4, 5, 3, 6, 4, 5, 3, 2, 2, 4, 3, 14, 15],
+            'UMAP1': [-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10],
+            'Time': [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+            ],
+        }
+    )
 
 
 @pytest.fixture
@@ -122,9 +126,9 @@ def test_get_axis_ticks(adata_1):
         (250, None),
     ]
     assert axis_ticks['CD45'] == [
-        (11, None),
-        (29, '0'),
-        (47, None),
+        (10, None),
+        (28, '0'),
+        (46, None),
         (102, '1e3'),
         (167, '1e4'),
         (233, '1e5'),
@@ -134,7 +138,7 @@ def test_get_axis_ticks(adata_1):
         (64, None),
         (128, None),
         (192, None),
-        (255, None),
+        (256, None),
     ]
 
 

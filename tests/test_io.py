@@ -4,11 +4,9 @@ from pytopaint.io import (
     IOPaths,
     _contains_filter_string,
     _is_valid_filetype,
-    _read_fcs_3_0,
-    _read_fcs_3_1,
+    _scrub_metadata,
     filter_valid_files,
     get_child_files,
-    get_fcs_version,
 )
 
 
@@ -103,14 +101,30 @@ def test_filter_valid_files():
     )
 
 
-def test_get_fcs_version():
-    assert get_fcs_version(Path('tests/resources/normal_01_B.fcs')) == 'FCS3.0'
-    assert get_fcs_version(Path('tests/resources/cytek_22_bit.fcs')) == 'FCS3.2'
-
-
-def test_read_fcs_3_0():
-    assert _read_fcs_3_0(Path('tests/resources/normal_01_B.fcs')).version == 'FCS3.0'
-
-
-def test_read_fcs_3_1():
-    assert _read_fcs_3_1(Path('tests/resources/cytek_22_bit.fcs')).version == 'FCS3.2'
+def test_scrub_metadata():
+    assert _scrub_metadata(
+        {
+            'beginanalysis': 'test',
+            'spill': 'test',
+            'mode': 'test',
+            'test': 'test',
+        }
+    ) == {'beginanalysis': 'test', 'spill': 'test', 'mode': 'test'}
+    assert _scrub_metadata(
+        {
+            'beginanalysis': 'test',
+            'spill': 'test',
+            'mode': 'test',
+            'test': 'test',
+            'p1r': 'test',
+            'p1n': 'test',
+            'P13R': 'test',
+            'p13s': 'test',
+        }
+    ) == {
+        'beginanalysis': 'test',
+        'spill': 'test',
+        'mode': 'test',
+        'p1r': 'test',
+        'P13R': 'test',
+    }

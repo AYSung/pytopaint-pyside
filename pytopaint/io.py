@@ -5,16 +5,15 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+import re
 from collections.abc import Iterable
+from io import BytesIO
 from itertools import chain
 from pathlib import Path
 
 import anndata as ad
-import polars as pl
+import flowio
 import yaml
-from pyreflow import CoreDataset3_0, CoreDataset3_1
-from pyreflow.api import fcs_read_header, fcs_read_std_dataset
-from pyreflow.typing import AnyCoreDataset
 from PySide6.QtCore import QObject, QUrl, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication,
@@ -110,9 +109,7 @@ class IOManager(QObject):
         self.saved_paths.reset_case_dir()
 
     def open_files(self, files: list[Path]) -> None:
-        progress = QProgressDialog(
-            'Opening files...', 'Cancel', 0, len(files), self.parent()
-        )
+        progress = QProgressDialog('Opening files...', 'Cancel', 0, len(files), None)
         painters = []
 
         progress.open()
@@ -214,14 +211,28 @@ class IOManager(QObject):
         if not file_path:
             return
 
-        fcs = painter.data.fcs
+        if painter.fcs is None:
+            raise NotImplementedError
+            # TODO: allow h5ad to export to fcs
+
+        sample: flowio.FlowData = painter.fcs
         event_mask = painter.state['visible']
-        fcs.data = fcs.data.filter(pl.Series(painter.state['visible']))
-        # TODO: switch to color == -2
+        event_matrix = sample.as_array()[event_mask]
 
-        export_fcs(fcs, file_path)
+        stream = BytesIO()
+        flowio.create_fcs(
+            stream,
+            event_matrix.flatten(),
+            sample.pnn_labels,
+            opt_channel_names=sample.pns_labels,
+            metadata_dict=_scrub_metadata(sample.text),
+        )
+        stream.seek(0)
 
-        self.saved_paths.set_save_dir(file_path.parent)
+        with open(file_path, 'wb') as f:
+            f.write(stream.getbuffer())
+
+        self.saved_paths.set_save_dir(Path(file_path).parent)
 
     @Slot()
     def save_session(self, painter: Painter) -> None:
@@ -240,17 +251,17 @@ class IOManager(QObject):
         temp_data.layers.clear()
         temp_data.write(filename=file_path, compression='gzip')
 
-        self.saved_paths.set_save_dir(file_path.parent)
+        self.saved_paths.set_save_dir(Path(file_path).parent)
 
     @Slot()
-    def load_layout(self) -> LayoutConfig:
+    def load_layout(self) -> LayoutConfig | None:
         file_path, _ = QFileDialog.getOpenFileName(
             None, 'Load Layout', str(get_painter_layout_directory()), 'YAML (*.yml)'
         )
         if not file_path:
             return
 
-        return LayoutConfig.from_yaml(file_path)
+        return LayoutConfig.from_yaml(Path(file_path))
 
     def save_layout(self, painter: Painter) -> None:
         file_path, _ = QFileDialog.getSaveFileName(
@@ -302,8 +313,8 @@ class IOManager(QObject):
 
 
 def open_fcs(file: Path) -> Painter:
-    data = read_fcs(file)
-    return Painter(data)
+    fcs = flowio.FlowData(file)
+    return Painter.from_fcs(fcs)
 
 
 def open_session(file: Path) -> Painter:
@@ -344,82 +355,11 @@ def get_files_from_urls(urls: list[QUrl]) -> list[Path]:
     return list(chain(*map(_expand_url, urls)))
 
 
-def get_fcs_version(filepath: Path) -> str:
-    return fcs_read_header(filepath).version
-
-
-def read_fcs(filepath: Path) -> FlowData:
-    fcs_version = get_fcs_version(filepath)
-    match fcs_version:
-        case 'FCS3.0':
-            dataset = _read_fcs_3_0(filepath)
-        case 'FCS3.1':
-            dataset = _read_fcs_3_1(filepath)
-        case 'FCS3.2':
-            dataset = _read_fcs_3_1(filepath)
-        case _:
-            raise NotImplementedError
-            # dataset = fcs_read_std_dataset(filepath)
-
-    return FlowData.from_fcs(dataset)
-
-
-def _read_fcs_3_0(filepath: Path) -> CoreDataset3_0:
-    dataset, _ = fcs_read_std_dataset(
-        filepath,
-        ignore_optical_only_keys=['G'],
-        add_missing_timestep=True,
-        allow_missing_crc='true',
-    )
-    if not dataset.fil:
-        dataset.fil = str(filepath)
-    return dataset
-
-
-def _read_fcs_3_1(filepath: Path) -> CoreDataset3_1:
-    dataset, _ = fcs_read_std_dataset(
-        filepath,
-        trim_value_whitespace='trim',
-        ignore_optical_only_keys=['G'],
-        add_missing_timestep=True,
-        allow_missing_crc='true',
-        version_override='loose',
-    )
-    if not dataset.fil:
-        dataset.fil = str(filepath)
-    return dataset
-
-
-def export_fcs(dataset: AnyCoreDataset, filepath: Path) -> None:
-    dataset.src = 'DEIDENTIFIED'
-    dataset.fil = 'DEIDENTIFIED'
-    dataset.sys = 'DEIDENTIFIED'
-    dataset.cyt = 'DEIDENTIFIED'
-    dataset.cytsn = 'DEIDENTIFIED'
-    dataset.op = 'DEIDENTIFIED'
-    dataset.proj = 'DEIDENTIFIED'
-    dataset.smno = 'DEIDENTIFIED'
-    dataset.inst = 'DEIDENTIFIED'
-    dataset.date = None
-    dataset.btim = None
-    dataset.etim = None
-
-    if dataset.version == 'FCS3.0':
-        dataset.nonstandard_keywords = {
-            k: v
-            for k, v in dataset.nonstandard_keywords.items()
-            if k.lower() in ['spill']
-        }
-
-    elif dataset.version in ['FCS3.1', 'FCS3.2']:
-        dataset.begindatetime = None
-        dataset.enddatetime = None
-        dataset.carriertype = 'DEIDENTIFIED'
-        dataset.carrierid = 'DEIDENTIFIED'
-        dataset.platename = 'DEIDENTIFIED'
-        dataset.plateid = 'DEIDENTIFIED'
-        dataset.wellid = 'DEIDENTIFIED'
-        dataset.locationid = 'DEIDENTIFIED'
-        dataset.nonstandard_keywords = {}
-
-    dataset.write_dataset(filepath, compute_crc=True, override_fil=True)
+def _scrub_metadata(metadata: dict[str, str]) -> dict[str, str]:
+    return {
+        k: v.strip()
+        for k, v in metadata.items()
+        if k
+        in flowio.fcs_keywords.FCS_STANDARD_REQUIRED_KEYWORDS + ['spill', 'spillover']
+        or (re.search(r'p\d+r', k, re.IGNORECASE))
+    }

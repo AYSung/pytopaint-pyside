@@ -11,7 +11,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['pytest', 'pyinstaller', 'pandas-stubs', 'pyside6-stubs', 'snakeviz'],
+    excludes=['pytest', 'pyinstaller', 'pandas-stubs', 'snakeviz'],
     noarchive=False,
     optimize=0,
 )

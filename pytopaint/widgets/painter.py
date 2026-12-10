@@ -9,6 +9,8 @@ from collections import deque
 from functools import wraps
 from typing import override
 
+import anndata as ad
+import flowio
 import pandas as pd
 from PySide6.QtCore import QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import (
@@ -164,12 +166,26 @@ class Painter(QWidget):
         self.activeColorChanged.emit(self.active_color)
         self.highlightsUpdated.emit(self.highlighted_colors)
 
+    @property
+    def fcs(self) -> flowio.FlowData | None:
+        return self.data.fcs
+
     @override
     def sizeHint(self) -> QSize:
         return QSize(
             max(self.palette.width(), self.biplot_grid_container.width()),
             self.biplot_grid_container.height() + self.palette.height() + 10,
         )
+
+    @classmethod
+    def from_fcs(cls, fcs: flowio.FlowData):
+        data = FlowData.from_fcs(fcs)
+        return cls(data)
+
+    @classmethod
+    def from_adata(cls, adata: ad.AnnData):
+        data = FlowData(adata)
+        return cls(data)
 
     def configure_shortcuts(self) -> None:
         configure_paint_shortcuts(self)
@@ -205,24 +221,23 @@ class Painter(QWidget):
         self.state.loc[selection, 'color'] = color
 
     @record_action
-    def zap_color(self, color: Color, selection: pd.Index = None):
+    def zap_color(self, color: Color, selection: pd.Index | None = None):
         zappable_colors = self.state.loc[
             lambda x: x['color'].isin(COLOR_INFO[color].related_colors)
         ]
 
-        if selection is None:
-            selection = (
-                zappable_colors.index
-                if selection is None
-                else selection.intersection(zappable_colors.index)
-            )
+        selection = (
+            zappable_colors.index
+            if selection is None
+            else selection.intersection(zappable_colors.index)
+        )
 
         self.state.loc[selection, 'color'] = subtract_color_from_series(
             self.state.loc[selection, 'color'], color
         )
 
     @record_action
-    def exact_zap_color(self, color: Color, selection: pd.Index = None):
+    def exact_zap_color(self, color: Color, selection: pd.Index | None = None):
         if selection is None:
             self.state.loc[self.state['color'] == color, 'color'] = Color.GREY
         else:
@@ -237,7 +252,7 @@ class Painter(QWidget):
         self.state.loc[self.state['color'] != color, 'color'] = Color.GREY
 
     @record_action
-    def recall_state(self, slot: int, color: Color = None):
+    def recall_state(self, slot: int, color: Color | None = None):
         if (memory_state := self.memory_states[slot]) is None:
             return
 
@@ -247,11 +262,9 @@ class Painter(QWidget):
             self.state.update(memory_state.loc[lambda x: x['color'] == color])
 
     def _merge_state(self, slot: int):
-        if self.memory_states[slot] is not None:
+        if (state := self.memory_states[slot]) is not None:
             self.state.update(
-                self.memory_states[slot].loc[
-                    lambda x: self.state['visible'] & (x['color'] != Color.GREY)
-                ]
+                state.loc[lambda x: self.state['visible'] & (x['color'] != Color.GREY)]
             )
 
     @record_action
@@ -270,7 +283,7 @@ class Painter(QWidget):
         if clear:
             self.zap_all()
 
-    def append_state(self, slot: int, color: Color = None, clear: bool = False):
+    def append_state(self, slot: int, color: Color | None = None, clear: bool = False):
         if color is None:
             state = self.state.loc[lambda x: x['visible'] & (x['color'] != Color.GREY)]
         else:
@@ -476,7 +489,7 @@ class Painter(QWidget):
         zoom = get_zoom_resolution()
         self.data.set_zoom(bins=zoom)
 
-    def layout_to_yaml(self) -> list[list[list[str, str]]]:
+    def layout_to_yaml(self) -> list[list[list[str]]]:
         return self.biplot_grid.to_yaml()
 
     def add_biplot_row(self, n_rows: int) -> None:

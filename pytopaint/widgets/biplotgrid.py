@@ -33,7 +33,7 @@ class BiplotGrid(QGridLayout):
     def __init__(
         self,
         data: FlowData,
-        state: pd.Series,
+        state: pd.DataFrame,
         active_color: Color,
         highlighted_colors: list[Color],
         highlight_size: int,
@@ -59,7 +59,7 @@ class BiplotGrid(QGridLayout):
         self.highlight_size = highlight_size
         self.highlightSizeChanged.emit(self.highlight_size)
 
-    @Slot(int)
+    @Slot(int)  # ty: ignore[invalid-argument-type]
     def update_active_color(self, color: Color) -> None:
         self.active_color = color
 
@@ -80,12 +80,12 @@ class BiplotGrid(QGridLayout):
 
         return wrapper
 
-    @Slot(object, object)
+    @Slot(object)  # ty: ignore[invalid-argument-type]
     def update_data(self, data: FlowData) -> None:
         self.data = data
         self.updateData.emit(data.binned_df, data.axis_ticks, None)
 
-    @Slot(object)
+    @Slot(object)  # ty: ignore[invalid-argument-type]
     def update_state(self, state: pd.DataFrame) -> None:
         self.state = state
         self.updateData.emit(None, None, state)
@@ -127,7 +127,7 @@ class BiplotGrid(QGridLayout):
         self,
         biplot: Biplot,
         coords: tuple[int, int],
-    ) -> Biplot:
+    ) -> None:
         self.addWidget(biplot, *coords)
 
     @batch_update
@@ -191,7 +191,7 @@ class BiplotGrid(QGridLayout):
                     y_channel if y_channel in self.data.binned_df.columns else None
                 )
 
-                biplot: Biplot = layout_item.widget()
+                biplot: Biplot = layout_item.widget()  # ty: ignore[invalid-assignment]
                 biplot.set_axes(x_channel, y_channel)
             else:
                 self.add_biplot(self.new_biplot(channels), coords)
@@ -203,13 +203,13 @@ class BiplotGrid(QGridLayout):
     def rows(self) -> int:
         if self.count() == 0:
             return 0
-        return max(self.getItemPosition(i)[0] for i in range(self.count())) + 1
+        return max(self.getItemPosition(i)[0] for i in range(self.count())) + 1  # ty: ignore[not-subscriptable]
 
     @property
     def columns(self) -> int:
         if self.count() == 0:
             return 0
-        return max(self.getItemPosition(i)[1] for i in range(self.count())) + 1
+        return max(self.getItemPosition(i)[1] for i in range(self.count())) + 1  # ty: ignore[not-subscriptable]
 
     def _to_dict(self) -> dict[tuple[int, int], tuple[str, str]]:
         return {
@@ -217,17 +217,17 @@ class BiplotGrid(QGridLayout):
             for i in range(self.count())
         }
 
-    def to_yaml(self) -> list[list[list[str, str]]]:
+    def to_yaml(self) -> list[list[list[str]]]:
         return dict_to_yaml(self._to_dict())
 
     def _get_biplot(self, index: int) -> Biplot:
-        return self.itemAt(index).widget()
+        return self.itemAt(index).widget()  # ty: ignore[invalid-explicit-return]
 
     def _get_biplot_channels(self, index: int) -> tuple[str, str]:
         return self._get_biplot(index).channels
 
     def _get_biplot_coords(self, index: int) -> tuple[int, int]:
-        return self.getItemPosition(index)[:2]
+        return self.getItemPosition(index)[:2]  # ty: ignore[not-subscriptable]
 
     def position_empty(self, coords: tuple[int, int]):
         return self.itemAtPosition(*coords) is None
@@ -270,6 +270,9 @@ class BiplotGrid(QGridLayout):
 
     @Slot()
     def close_zoom(self) -> None:
+        if self.zoom_plot is None:
+            return
+
         self.zoom_plot.close()
         self.zoom_plot.deleteLater()
         self.zoom_plot = None

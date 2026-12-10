@@ -11,10 +11,11 @@ import re
 from pathlib import Path
 
 import anndata as ad
+import flowio
+import flowutils
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from pyreflow.typing import AnyCoreDataset
 
 from pytopaint.channels import clean_marker_name, sort_channels
 from pytopaint.colors import Color
@@ -29,16 +30,12 @@ from pytopaint.layout import dict_to_yaml, get_best_layout, to_grid
 
 
 class FlowData:
-    fcs: AnyCoreDataset
     adata: ad.AnnData
+    fcs: flowio.FlowData | None
 
-    def __init__(
-        self,
-        adata: ad.AnnData,
-        fcs: AnyCoreDataset | None = None,
-    ) -> None:
-        self.fcs = fcs
+    def __init__(self, adata: ad.AnnData, fcs: flowio.FlowData | None = None) -> None:
         self.adata = adata
+        self.fcs = fcs
 
         self.set_scale(
             scaling_factor=adata.uns.get(
@@ -53,80 +50,39 @@ class FlowData:
         )
         self.set_size(bins=get_resolution())
         self.set_zoom(bins=get_zoom_resolution())
+
         self.load_analyses()
 
     @classmethod
-    def from_fcs(cls, fcs: AnyCoreDataset):
-        time_index, time_label, _ = fcs.temporal
-        scatter_indices = [
-            i
-            for i, label in enumerate(fcs.all_shortnames)
-            if label.startswith('FSC-') or label.startswith('SSC-')
-        ]
-        fluoro_indices = [i for i, label in enumerate(fcs.all_longnames) if label]
+    def from_fcs(cls, fcs: flowio.FlowData):
+        cleaned_channel_names = clean_channel_names(fcs)
+        empty_channel_mask: npt.NDArray[np.bool] = cleaned_channel_names != ''
+        adata = ad.AnnData(X=compensate(fcs)[:, empty_channel_mask].astype(np.float32))
 
-        file_prefix = Path(fcs.fil).stem
-        case_id = extract_case_number(file_prefix)
+        adata.uns['filename'] = fcs.name
+        adata.uns['tube'] = fcs.text.get('tube name', '')
+        adata.uns['case_id'] = extract_case_number(Path(str(fcs.name)).stem)
 
-        data = fcs.data.to_numpy()
-
-        if fcs.version in ['FCS3.0'] and (
-            spill := fcs.nonstandard_keywords.get('SPILL')
-        ):
-            # apply compensation
-            spillover_matrix, markers = get_spillover_matrix(spill)
-            _indices = [
-                i for i, label in enumerate(fcs.all_shortnames) if label in markers
-            ]
-            data = apply_compensation(data, spillover_matrix, _indices)
-
-        elif fcs.version in ['FCS3.1', 'FCS3.2'] and fcs.spillover:
-            # apply compensation
-            markers, spillover_matrix = fcs.spillover
-            _indices = [
-                i for i, label in enumerate(fcs.all_shortnames) if label in markers
-            ]
-            data = apply_compensation(data, spillover_matrix, _indices)
-
-        cleaned_channel_names: np.array[str] = clean_channel_names(
-            fcs, scatter_indices + [time_index]
-        )
-        empty_channel_mask: np.array[bool] = cleaned_channel_names != ''
-        adata = ad.AnnData(X=data[:, empty_channel_mask])
-
-        adata.uns['filename'] = fcs.fil
-        adata.uns['tube'] = (
-            fcs.nonstandard_keywords.get('TUBE NAME')
-            or fcs.nonstandard_keywords.get('TUBENAME')
-            or ''
-        )
-        adata.uns['case_id'] = case_id
-
-        bit_mode = extract_bit_mode(fcs, scatter_indices[0])
+        bit_mode = extract_bit_mode(fcs)
         adata.uns['bit_mode'] = bit_mode
         adata.uns['scaling_factor'] = get_default_scaling_factor(bit_mode)
 
-        adata.var_names = cleaned_channel_names[empty_channel_mask]
+        adata.var.index = cleaned_channel_names[empty_channel_mask]
         adata.var['channel_type'] = np.select(
             [
-                adata.var_names.isin(cleaned_channel_names[scatter_indices]),
-                adata.var_names.isin(cleaned_channel_names[fluoro_indices]),
+                adata.var_names.isin(cleaned_channel_names[fcs.scatter_indices]),
+                adata.var_names.isin(cleaned_channel_names[fcs.fluoro_indices]),
             ],
             ['scatter', 'fluoro'],
             default='other',
         )
-        adata.var['pnn_label'] = np.array(fcs.all_shortnames)[empty_channel_mask]
-        adata.var['pns_label'] = np.array(fcs.all_longnames)[empty_channel_mask]
+        adata.var['pnn_label'] = np.array(fcs.pnn_labels)[empty_channel_mask]
+        adata.var['pns_label'] = np.array(fcs.pns_labels)[empty_channel_mask]
 
         adata.obs['color'] = Color.GREY
-        adata.obs['visible'] = True  # TODO: remove and use -1, -2 for hidden/excluded
+        adata.obs['visible'] = True
 
         return cls(adata, fcs)
-
-    @classmethod
-    def from_pytometry(cls, adata: ad.AnnData):
-        raise NotImplementedError
-        return cls(adata)
 
     @property
     def id(self) -> str:
@@ -145,15 +101,16 @@ class FlowData:
 
     @property
     def filename(self) -> str:
-        return self.adata.uns.get('filename')
+        return self.adata.uns.get('filename', '')
 
     @property
-    def event_count(self) -> str:
+    def event_count(self) -> int:
         return self.adata.n_obs
 
     @property
     def tube(self) -> str:
-        return self.adata.uns.get('tube', '')
+        tube = self.adata.uns.get('tube')
+        return tube if tube is not None else ''
 
     @property
     def highlighted_colors(self) -> list[Color]:
@@ -260,7 +217,7 @@ class FlowData:
     def update_session_state(
         self,
         state: pd.DataFrame,
-        memory_states: dict[int, pd.DataFrame],
+        memory_states: dict[int, pd.DataFrame | None],
         layout: dict[tuple[int, int], tuple[str, str]],
         highlighted_colors: list[Color],
     ):
@@ -298,7 +255,7 @@ class FlowData:
         for key in analysis_keys:
             self.adata.obsm.pop(key)
 
-    def _load_analysis(self, data: np.ndarray, columns: list[str]) -> None:
+    def _load_analysis(self, data: npt.NDArray, columns: list[str]) -> None:
         arr, axis_ticks = get_analysis_dims(data, columns, get_resolution())
         zoom_arr, zoom_axis_ticks = get_analysis_dims(
             data, columns, get_zoom_resolution()
@@ -317,33 +274,42 @@ class FlowData:
         self._load_analysis(data, [f'PC {i + 1}' for i in range(data.shape[1])])
 
 
-def extract_bit_mode(fcs: AnyCoreDataset, index: int) -> int:
-    pnr = int(
-        fcs.standard_keywords(req_or_opt='both', root_or_meas='both').get(
-            f'$P{index + 1}R', '262144'
-        )
-    )
+def extract_bit_mode(fcs: flowio.FlowData) -> int:
+    scatter_index = fcs.scatter_indices[0] + 1
+    pnr = fcs.channels[scatter_index].get('pnr', 2**18)
     return int(math.log2(pnr))
 
 
-def clean_channel_names(
-    fcs: AnyCoreDataset, non_fluoro_indices: list[int]
-) -> np.ndarray[str]:
+def clean_channel_names(fcs: flowio.FlowData) -> npt.NDArray[np.str_]:
     return np.where(
-        np.isin(np.arange(0, fcs.par), non_fluoro_indices),
-        fcs.all_shortnames,
-        list(map(clean_marker_name, fcs.all_longnames)),
+        np.isin(
+            np.arange(0, fcs.channel_count), fcs.scatter_indices + [fcs.time_index]
+        ),
+        fcs.pnn_labels,
+        list(map(clean_marker_name, fcs.pns_labels)),
     )
 
 
-def asinh_transform(
-    adata: ad.AnnData, scaling_factor: float
-) -> npt.NDArray[np.float32]:
-    data = adata.X.copy()
-    indices = np.arange(0, adata.n_vars)[adata.var['channel_type'] == 'fluoro']
-    xform_data = np.arcsinh(data[:, indices] / scaling_factor)
-    data[:, indices] = xform_data
-    return data.astype(np.float32)
+def compensate(fcs: flowio.FlowData) -> np.ndarray:
+    if spill := fcs.text.get('spill') or fcs.text.get('spillover'):
+        spill_matrix, _ = flowutils.compensate.get_spill(spill)
+        return flowutils.compensate.compensate(
+            fcs.as_array(), spill_matrix, fcs.fluoro_indices
+        )
+
+    return fcs.as_array().astype(np.float32)
+
+
+def asinh_transform(adata: ad.AnnData, scaling_factor: float) -> np.ndarray:
+    return flowutils.transforms.asinh(
+        adata.X,
+        channel_indices=np.arange(0, adata.n_vars)[
+            adata.var['channel_type'] == 'fluoro'
+        ],
+        t=scaling_factor * math.sinh(1),
+        m=1 / math.log(10),
+        a=0,
+    ).astype(np.float32)
 
 
 def lower_clip_limits(adata: ad.AnnData, lower_bound: float) -> np.ndarray:
@@ -465,14 +431,14 @@ def _channel_fluor_map(pnn_labels: pd.Series):
 
 
 def extract_case_number(filename: str) -> str:
-    if match := re.match(r'[ZY][- ](\d{2})?[- ]?(\d{4,}).*$', filename):
+    if match := re.match(r'[ZY][- ](\d{2})?[- ]?(\d{4,}) [\w\- ]+$', filename):
         return f'IP{match.group(1) or "xx"}-{int(match.group(2)):05}'
     else:
         return filename
 
 
 def get_analysis_dims(
-    data: np.ndarray, columns: list[str], bins: int
+    data: npt.NDArray, columns: list[str], bins: int
 ) -> tuple[np.ndarray, dict[str, list[tuple[int, str]]]]:
     def _umap_axis_ticks(column: str) -> list[tuple[int, str]]:
         tick_positions = discretize_array(
@@ -496,52 +462,3 @@ def get_analysis_dims(
 
     axis_ticks = {column: _umap_axis_ticks(column) for column in columns}
     return bin_arr, axis_ticks
-
-
-def get_spillover_matrix(
-    matrix_string: str,
-) -> tuple[npt.NDArray[np.float32], list[str]]:
-    """
-    Code is modified from: https://github.com/whitews/FlowUtils
-    Pedersen NW, Chandran PA, Qian Y, et al. Automated Analysis of Flow Cytometry
-    Data to Reduce Inter-Lab Variation in the Detection of Major Histocompatibility
-    Complex Multimer-Binding T Cells. Front Immunol. 2017;8:858.
-    Published 2017 Jul 26. doi:10.3389/fimmu.2017.00858
-
-    Compensate NumPy event data given spillover matrix. Extracts spillover matrix from FCS text entry.
-
-    :param text: Text value from the $SPILL or $SPILLOVER metadata keyword in an FCS file
-    :return: A tuple containing: (spillover matrix new_spill, column headers)
-    """
-    spill = matrix_string.split(',')
-    n = int(spill[0])
-    markers = spill[1 : (n + 1)]
-    markers = [item.strip().replace('\n', '') for item in markers]
-    items = [item.strip().replace('\n', '') for item in spill[n + 1 :]]
-    new_spill = np.reshape(list(map(float, items)), (n, n))
-    return new_spill, markers
-
-
-def apply_compensation(
-    data: npt.NDArray[np.float32],
-    spill_matrix: npt.NPArray[np.float32],
-    indices: list[int],
-) -> npt.NDArray[np.float32]:
-    """
-    Code is modified from: https://github.com/whitews/FlowUtils
-    Pedersen NW, Chandran PA, Qian Y, et al. Automated Analysis of Flow Cytometry
-    Data to Reduce Inter-Lab Variation in the Detection of Major Histocompatibility
-    Complex Multimer-Binding T Cells. Front Immunol. 2017;8:858.
-    Published 2017 Jul 26. doi:10.3389/fimmu.2017.00858
-    Compensate NumPy event data given spillover matrix.
-
-    :param data: NumPy array of the event data
-    :param spill_matrix: Compensation matrix as a NumPy array (without headers)
-    :param fluoro_indices: List of fluorescent markers in the order found in the columns of the provided spill_matrix.
-    :return: Polars dataframe of compensated event data with the
-        non-fluorescent columns unmodified.
-    """
-    comp_data = np.linalg.solve(spill_matrix.T, data[:, indices].T).T
-    data[:, indices] = comp_data
-
-    return data.astype(np.float32)

@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
         reset_painter_layout_directory()
 
     def get_active_painter(self) -> Painter:
-        return self.painter_tabs.currentWidget()
+        return self.painter_tabs.currentWidget()  # ty: ignore[invalid-explicit-return]
 
     @Slot()
     def subsample(self) -> None:
@@ -269,7 +269,7 @@ class MainWindow(QMainWindow):
             lambda: self.io_manager.save_session(self.get_active_painter())
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: save_session_action.setEnabled(self.painter_tabs.count())
+            lambda: save_session_action.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(save_session_action)
 
@@ -281,8 +281,8 @@ class MainWindow(QMainWindow):
         )
         self.painter_tabs.currentChanged.connect(
             lambda: export_fcs_action.setEnabled(
-                self.painter_tabs.count()
-                and self.get_active_painter().data.fcs is not None
+                (self.painter_tabs.count() > 0)
+                and (self.get_active_painter().fcs is not None)
             )
         )
         file_menu.addAction(export_fcs_action)
@@ -293,7 +293,7 @@ class MainWindow(QMainWindow):
             lambda: file_info_dialog(self, self.get_active_painter().data).exec()
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: file_info_action.setEnabled(self.painter_tabs.count())
+            lambda: file_info_action.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(file_info_action)
 
@@ -305,7 +305,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: close_current_tab.setEnabled(self.painter_tabs.count())
+            lambda: close_current_tab.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(close_current_tab)
 
@@ -313,7 +313,7 @@ class MainWindow(QMainWindow):
         close_all_tabs.setShortcut(QKeySequence('Ctrl+Shift+W'))
         close_all_tabs.triggered.connect(self.painter_tabs.close_all_tabs)
         self.painter_tabs.currentChanged.connect(
-            lambda: close_all_tabs.setEnabled(self.painter_tabs.count())
+            lambda: close_all_tabs.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(close_all_tabs)
 
@@ -329,7 +329,7 @@ class MainWindow(QMainWindow):
         paint_menu = menu_bar.addMenu('&Paint')
         paint_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: paint_menu.setEnabled(self.painter_tabs.count())
+            lambda: paint_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         subsample_action = QAction('Subsample Data...', self)
         subsample_action.triggered.connect(self.subsample)
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
         layout_menu = menu_bar.addMenu('&Layout')
         layout_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: layout_menu.setEnabled(self.painter_tabs.count())
+            lambda: layout_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         save_layout_action = QAction('Save Layout...', self)
         save_layout_action.triggered.connect(
@@ -408,7 +408,7 @@ class MainWindow(QMainWindow):
         analyze_menu = menu_bar.addMenu('&Analyze')
         analyze_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: analyze_menu.setEnabled(self.painter_tabs.count())
+            lambda: analyze_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         pca_action = QAction('PCA', self)
         pca_action.triggered.connect(lambda: self.get_active_painter().start_pca())
@@ -421,7 +421,7 @@ class MainWindow(QMainWindow):
         reporting_menu = menu_bar.addMenu('&Reporting')
         reporting_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: reporting_menu.setEnabled(self.painter_tabs.count())
+            lambda: reporting_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         generate_ip_template = QAction('Copy IP Template', self)
         generate_ip_template.triggered.connect(self.copy_ip_template)

@@ -5,9 +5,12 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+# ty: ignore[invalid-explicit-return]
+
 import os
 import shutil
 from importlib import resources
+from importlib.resources import as_file
 from pathlib import Path
 
 from platformdirs import user_config_path
@@ -23,7 +26,7 @@ _user_layout_dir.mkdir(parents=True, exist_ok=True)
 
 
 def get_color_palette() -> str:
-    return QSettings().value('Plot/color_palette', 'Default')
+    return QSettings().value('Plot/color_palette', 'Default', type=str)
 
 
 def set_color_palette(palette: str) -> None:
@@ -31,7 +34,7 @@ def set_color_palette(palette: str) -> None:
 
 
 def get_resolution() -> int:
-    return int(QSettings().value('Plot/resolution', 208))
+    return QSettings().value('Plot/resolution', 208, type=int)
 
 
 def set_resolution(pixels: int) -> None:
@@ -39,7 +42,7 @@ def set_resolution(pixels: int) -> None:
 
 
 def get_zoom_resolution() -> int:
-    return int(QSettings().value('Plot/zoom_resolution', 512))
+    return QSettings().value('Plot/zoom_resolution', 512, type=int)
 
 
 def set_zoom_resolution(pixels: int) -> None:
@@ -49,9 +52,9 @@ def set_zoom_resolution(pixels: int) -> None:
 def get_default_scaling_factor(bit_mode: int) -> float:
     match bit_mode:
         case 18:
-            return float(QSettings().value('Plot/scaling_factor/18_bit', 150))
+            return QSettings().value('Plot/scaling_factor/18_bit', 150, type=float)
         case 22:
-            return float(QSettings().value('Plot/scaling_factor/22_bit', 1_200))
+            return QSettings().value('Plot/scaling_factor/22_bit', 1_200, type=float)
         case _:
             raise ValueError('Only 18 and 22 bit modes are supported')
 
@@ -67,7 +70,7 @@ def set_default_scaling_factor(scaling_factor: float, bit_mode: int) -> None:
 
 
 def get_upper_asinh_bound() -> float:
-    return float(QSettings().value('Plot/upper_asinh_bound', 8))
+    return QSettings().value('Plot/upper_asinh_bound', 8, type=float)
 
 
 def set_upper_asinh_bound(bound: float) -> None:
@@ -75,7 +78,7 @@ def set_upper_asinh_bound(bound: float) -> None:
 
 
 def get_lower_asinh_bound() -> float:
-    return float(QSettings().value('Plot/lower_asinh_bound', -1))
+    return QSettings().value('Plot/lower_asinh_bound', -1, type=float)
 
 
 def set_lower_asinh_bound(bound: float) -> None:
@@ -83,7 +86,7 @@ def set_lower_asinh_bound(bound: float) -> None:
 
 
 def get_default_highlight_size() -> int:
-    return int(QSettings().value('Plot/default_highlight_size', 2))
+    return QSettings().value('Plot/default_highlight_size', 2, type=int)
 
 
 def set_default_highlight_size(size: int) -> None:
@@ -99,7 +102,7 @@ def set_window_position(pos: QPoint) -> None:
 
 
 def get_painter_layout_directory() -> Path:
-    path = Path(QSettings().value('Paths/painter_layouts', _user_layout_dir))
+    path = Path(QSettings().value('Paths/painter_layouts', _user_layout_dir, type=str))  # ty: ignore[invalid-argument-type]
     if _is_valid_directory(path) and (path != _default_layout_dir):
         copy_default_layouts(path)
         return path
@@ -134,13 +137,14 @@ def _get_default_layout_dir() -> Path:
 
 def copy_default_layouts(target_dir: Path) -> None:
     if not any(target_dir.iterdir()):
-        shutil.copytree(src=_default_layout_dir, dst=target_dir, dirs_exist_ok=True)
+        with as_file(_default_layout_dir) as default_layout_dir:
+            shutil.copytree(src=default_layout_dir, dst=target_dir, dirs_exist_ok=True)
     else:
         user_layout_filenames = [
             entry.name for entry in target_dir.iterdir() if entry.is_file()
         ]
         missing_layout_files = [
-            entry
+            str(entry)
             for entry in _default_layout_dir.iterdir()
             if entry.is_file() and entry.name not in user_layout_filenames
         ]
