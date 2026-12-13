@@ -12,8 +12,8 @@ def test_df_1() -> pd.DataFrame:
 
 
 def test_geometry_selection(test_df_1):
-    points_1 = [[0, 0], [2, 0], [2, 4], [0, 4]]
-    points_2 = [[4, 0], [1, 0], [1, 4], [4, 4]]
+    points_1 = [[0.0, 0.0], [2.0, 0.0], [2.0, 4.0], [0.0, 4.0]]
+    points_2 = [[4.0, 0.0], [1.0, 0.0], [1.0, 4.0], [4.0, 4.0]]
 
     assert get_selection_index(points_1, test_df_1, 'x', 'y').shape[0] == 2
     assert set(get_selection_index(points_1, test_df_1, 'x', 'y')) == {0, 1}

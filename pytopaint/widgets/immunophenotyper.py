@@ -91,7 +91,7 @@ def immunophenotype_plot(
     data: pd.DataFrame,
     channel: str,
     target_color: Color,
-    axis_ticks: list[tuple[int, str]],
+    axis_ticks: list[tuple[int, str | None]],
     resolution: int,
 ) -> QWidget:
     plot = QWidget()
@@ -161,7 +161,7 @@ def histogram(data: pd.DataFrame, target_color: Color, resolution: int) -> QLabe
 
 
 def histogram_axis(
-    channel: str, axis_ticks: list[tuple[int, str]], resolution
+    channel: str, axis_ticks: list[tuple[int, str | None]], resolution
 ) -> QLabel:
     axis = QLabel()
 
@@ -186,13 +186,14 @@ def histogram_axis(
     axis_labels = (
         [(4, '0')] + axis_ticks[1:] if channel in PHYSICAL_PARAMETERS else axis_ticks
     )
+    for tick, label in axis_labels:
+        if label is not None:
+            painter.drawText(
+                QRect(tick - 20, label_y, 40, 20),
+                label,
+                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+            )
 
-    for tick, label in filter(lambda x: x is not None, axis_labels):
-        painter.drawText(
-            QRect(tick - 20, label_y, 40, 20),
-            label,
-            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-        )
     painter.end()
 
     axis.setPixmap(canvas)

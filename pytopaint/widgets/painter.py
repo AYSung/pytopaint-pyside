@@ -111,13 +111,13 @@ class Painter(QWidget):
 
         self.memory_states = self.data.memory_states
 
-        self.palette = Palette(state=self.state, memory_states=self.memory_states)
-        self.palette.menuActionTriggered.connect(self.menuActionTriggered)
-        self.activeColorChanged.connect(self.palette.activeColorChanged)
-        self.stateChanged.connect(self.palette.update_labels)
-        self.highlightsUpdated.connect(self.palette.highlightsUpdated)
-        self.colorPaletteChanged.connect(self.palette.colorPaletteChanged)
-        self.memorySlotUpdated.connect(self.palette.update_memory_slot)
+        self.palette_bar = Palette(state=self.state, memory_states=self.memory_states)
+        self.palette_bar.menuActionTriggered.connect(self.menuActionTriggered)
+        self.activeColorChanged.connect(self.palette_bar.activeColorChanged)
+        self.stateChanged.connect(self.palette_bar.update_labels)
+        self.highlightsUpdated.connect(self.palette_bar.highlightsUpdated)
+        self.colorPaletteChanged.connect(self.palette_bar.colorPaletteChanged)
+        self.memorySlotUpdated.connect(self.palette_bar.update_memory_slot)
 
         self.biplot_grid = BiplotGrid(
             data=self.data,
@@ -160,7 +160,7 @@ class Painter(QWidget):
         layout = QVBoxLayout(self)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.palette)
+        layout.addWidget(self.palette_bar)
         layout.addWidget(biplot_scroll_area)
 
         self.activeColorChanged.emit(self.active_color)
@@ -173,8 +173,8 @@ class Painter(QWidget):
     @override
     def sizeHint(self) -> QSize:
         return QSize(
-            max(self.palette.width(), self.biplot_grid_container.width()),
-            self.biplot_grid_container.height() + self.palette.height() + 10,
+            max(self.palette_bar.width(), self.biplot_grid_container.width()),
+            self.biplot_grid_container.height() + self.palette_bar.height() + 10,
         )
 
     @classmethod
@@ -188,7 +188,7 @@ class Painter(QWidget):
         return cls(data)
 
     def configure_shortcuts(self) -> None:
-        configure_paint_shortcuts(self)
+        configure_paint_shortcuts(self)  # ty:ignore[invalid-argument-type]
 
         zoom_biplot_shortcut = QShortcut(QKeySequence('Space'), self)
         zoom_biplot_shortcut.activated.connect(self.zoom_plot)
@@ -292,7 +292,7 @@ class Painter(QWidget):
         if self.memory_states[slot] is None:
             self.memory_states[slot] = self.state.assign(color=Color.GREY)
 
-        self.memory_states[slot].update(state)
+        self.memory_states[slot].update(state)  # ty: ignore[missing-union-attribute]
         self.memorySlotUpdated.emit(slot, self.memory_states[slot])
 
         if clear:
@@ -384,6 +384,7 @@ class Painter(QWidget):
             :, self.data.adata.var['channel_type'] == 'fluoro'
         ].layers['xform']
         worker = pca_worker(arr)
+
         worker.signals.analysisFinished.connect(self.pca_finished)
 
         dialog = AnalysisProgressDialog('Running PCA decomposition...', '', 0, 0, self)
@@ -489,7 +490,7 @@ class Painter(QWidget):
         zoom = get_zoom_resolution()
         self.data.set_zoom(bins=zoom)
 
-    def layout_to_yaml(self) -> list[list[list[str]]]:
+    def layout_to_yaml(self) -> list[list[list[str | None] | None]]:
         return self.biplot_grid.to_yaml()
 
     def add_biplot_row(self, n_rows: int) -> None:
@@ -525,7 +526,7 @@ class Painter(QWidget):
         cursor_position = QCursor().pos()
         widget = QApplication.widgetAt(cursor_position)
         if isinstance(widget, DotPlot):
-            parent_widget: Biplot = widget.parentWidget()
+            parent_widget: Biplot = widget.parentWidget()  # ty: ignore[invalid-assignment]
             self.zoomTriggered.emit(
                 parent_widget.x_axis.channel, parent_widget.y_axis.channel
             )

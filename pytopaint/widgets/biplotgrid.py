@@ -59,7 +59,7 @@ class BiplotGrid(QGridLayout):
         self.highlight_size = highlight_size
         self.highlightSizeChanged.emit(self.highlight_size)
 
-    @Slot(int)  # ty: ignore[invalid-argument-type]
+    @Slot(int)
     def update_active_color(self, color: Color) -> None:
         self.active_color = color
 
@@ -80,12 +80,12 @@ class BiplotGrid(QGridLayout):
 
         return wrapper
 
-    @Slot(object)  # ty: ignore[invalid-argument-type]
+    @Slot(object)
     def update_data(self, data: FlowData) -> None:
         self.data = data
         self.updateData.emit(data.binned_df, data.axis_ticks, None)
 
-    @Slot(object)  # ty: ignore[invalid-argument-type]
+    @Slot(object)
     def update_state(self, state: pd.DataFrame) -> None:
         self.state = state
         self.updateData.emit(None, None, state)
@@ -197,7 +197,7 @@ class BiplotGrid(QGridLayout):
                 self.add_biplot(self.new_biplot(channels), coords)
 
         for coords in filter(lambda x: x not in grid, current_biplot_coords):
-            self.remove_biplot(self.itemAtPosition(*coords).widget())
+            self.remove_biplot(self.itemAtPosition(*coords).widget())  # ty: ignore[missing-union-attribute]
 
     @property
     def rows(self) -> int:
@@ -211,19 +211,19 @@ class BiplotGrid(QGridLayout):
             return 0
         return max(self.getItemPosition(i)[1] for i in range(self.count())) + 1  # ty: ignore[not-subscriptable]
 
-    def _to_dict(self) -> dict[tuple[int, int], tuple[str, str]]:
+    def _to_dict(self) -> dict[tuple[int, int], tuple[str | None, str | None]]:
         return {
             self._get_biplot_coords(i): self._get_biplot_channels(i)
             for i in range(self.count())
         }
 
-    def to_yaml(self) -> list[list[list[str]]]:
+    def to_yaml(self) -> list[list[list[str | None] | None]]:
         return dict_to_yaml(self._to_dict())
 
     def _get_biplot(self, index: int) -> Biplot:
-        return self.itemAt(index).widget()  # ty: ignore[invalid-explicit-return]
+        return self.itemAt(index).widget()  # ty: ignore[invalid-explicit-return, missing-union-attribute]
 
-    def _get_biplot_channels(self, index: int) -> tuple[str, str]:
+    def _get_biplot_channels(self, index: int) -> tuple[str | None, str | None]:
         return self._get_biplot(index).channels
 
     def _get_biplot_coords(self, index: int) -> tuple[int, int]:

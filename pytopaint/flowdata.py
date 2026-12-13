@@ -186,7 +186,7 @@ class FlowData:
 
     def set_scale(
         self,
-        scaling_factor: int,
+        scaling_factor: float,
         lower_asinh_bound: float,
         upper_asinh_bound: float,
     ) -> None:
@@ -203,14 +203,16 @@ class FlowData:
     def set_size(self, bins: int) -> None:
         self.adata.layers['bin'] = discretize_data(self.adata, bins)
         self.binned_df = pd.DataFrame(
-            self.adata.layers['bin'], columns=self.adata.var_names
+            self.adata.layers['bin'],
+            columns=self.adata.var_names,
         )
         self.axis_ticks = get_axis_ticks(self.adata, bins)
 
     def set_zoom(self, bins: int) -> None:
         self.adata.layers['zoom'] = discretize_data(self.adata, bins)
         self.zoom_df = pd.DataFrame(
-            self.adata.layers['zoom'], columns=self.adata.var_names
+            self.adata.layers['zoom'],
+            columns=self.adata.var_names,
         )
         self.zoom_axis_ticks = get_axis_ticks(self.adata, bins)
 
@@ -218,7 +220,7 @@ class FlowData:
         self,
         state: pd.DataFrame,
         memory_states: dict[int, pd.DataFrame | None],
-        layout: dict[tuple[int, int], tuple[str, str]],
+        layout: dict[tuple[int, int], tuple[str | None, str | None]],
         highlighted_colors: list[Color],
     ):
         def _copy_state(_state: pd.DataFrame) -> pd.DataFrame:
@@ -368,14 +370,18 @@ def discretize_array(
     return (arr - lower_bound) // bin_width
 
 
-def get_axis_ticks(adata: ad.AnnData, bins: int) -> dict[str, list[tuple[int, str]]]:
-    def _scatter_axis_ticks(channel: str) -> list[tuple[int, str]]:
+def get_axis_ticks(
+    adata: ad.AnnData, bins: int
+) -> dict[str, list[tuple[int, str | None]]]:
+    def _scatter_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
-            **bounds[channel], bins=bins, arr=SCATTER_TICK_VALUES
+            **bounds[channel],
+            bins=bins,
+            arr=SCATTER_TICK_VALUES,
         )
         return list(zip(tick_positions, SCATTER_TICK_LABELS))
 
-    def _fluoro_axis_ticks(channel: str) -> list[tuple[int, str]]:
+    def _fluoro_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         upper_bound = bounds[channel]['upper_bound']
         tick_values = np.fromiter(
             filter(lambda x: x < upper_bound, FLUORO_TICK_VALUES),
@@ -384,7 +390,7 @@ def get_axis_ticks(adata: ad.AnnData, bins: int) -> dict[str, list[tuple[int, st
         tick_positions = discretize_array(**bounds[channel], bins=bins, arr=tick_values)
         return list(zip(tick_positions, FLUORO_TICK_LABELS))
 
-    def _other_axis_ticks(channel: str) -> list[tuple[int, str]]:
+    def _other_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
             **bounds[channel],
             bins=bins,
@@ -439,8 +445,8 @@ def extract_case_number(filename: str) -> str:
 
 def get_analysis_dims(
     data: npt.NDArray, columns: list[str], bins: int
-) -> tuple[np.ndarray, dict[str, list[tuple[int, str]]]]:
-    def _umap_axis_ticks(column: str) -> list[tuple[int, str]]:
+) -> tuple[np.ndarray, dict[str, list[tuple[int, str | None]]]]:
+    def _umap_axis_ticks(column: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
             **bounds[column], bins=bins, arr=np.array([0])
         )

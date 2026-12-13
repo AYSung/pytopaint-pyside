@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from pytopaint.config import (
     get_default_highlight_size,
+    get_default_scaling_factor,
     get_lower_asinh_bound,
     get_resolution,
     get_upper_asinh_bound,

@@ -21,8 +21,8 @@ dependencies = [
 [tool.ruff.format]
 quote-style = "single"
 
-[tool.ty.environment]
-replace-imports-with-any = ["anndata.*"]
+[tool.ty.analysis]
+replace-imports-with-any = ["anndata.**"]
 
 [dependency-groups]
 dev = [

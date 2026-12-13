@@ -49,12 +49,12 @@ def set_zoom_resolution(pixels: int) -> None:
     QSettings().setValue('Plot/zoom_resolution', pixels)
 
 
-def get_default_scaling_factor(bit_mode: int) -> float:
+def get_default_scaling_factor(bit_mode: int) -> int:
     match bit_mode:
         case 18:
-            return QSettings().value('Plot/scaling_factor/18_bit', 150, type=float)
+            return QSettings().value('Plot/scaling_factor/18_bit', 150, type=int)
         case 22:
-            return QSettings().value('Plot/scaling_factor/22_bit', 1_200, type=float)
+            return QSettings().value('Plot/scaling_factor/22_bit', 1_200, type=int)
         case _:
             raise ValueError('Only 18 and 22 bit modes are supported')
 

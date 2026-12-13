@@ -5,6 +5,10 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+
+# ty: ignore[no-matching-overload, invalid-attribute-access]
+# TODO: typing
+
 from typing import Protocol
 
 from PySide6.QtCore import Qt, Signal

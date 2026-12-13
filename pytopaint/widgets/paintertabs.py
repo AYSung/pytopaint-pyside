@@ -42,7 +42,7 @@ class PainterTabs(QTabWidget):
 
     @Slot(object)
     def handle_rescale(self, scale_config: dict[str, float]) -> None:
-        widget: Painter = self.currentWidget()
+        widget: Painter = self.currentWidget()  # ty: ignore[invalid-assignment]
         if widget:
             widget.handle_rescale(scale_config)
 
@@ -66,8 +66,8 @@ class PainterTabs(QTabWidget):
         self.setCurrentWidget(painter)
 
     @property
-    def painters(self) -> list[Painter]:
-        return [self.widget(i) for i in range(self.count())]
+    def painters_(self) -> list[Painter]:
+        return [self.widget(i) for i in range(self.count())]  # ty: ignore[invalid-explicit-return]
 
     def paintEvent(self, event):
         super().paintEvent(event)

@@ -55,7 +55,7 @@ def test_channels_2() -> list[str]:
 
 
 @pytest.fixture
-def test_layout_1() -> list[tuple[str, str]]:
+def test_layout_1() -> list[list[tuple[str, str]]]:
     return [
         [('CD5', 'CD19'), ('CD10', 'CD19'), ('CD10', 'CD20'), ('Lambda', 'Kappa')],
         [('CD20', 'CD38'), ('CD45', 'CD38'), ('CD34', 'CD38'), ('CD22', 'CD34')],
@@ -63,7 +63,7 @@ def test_layout_1() -> list[tuple[str, str]]:
 
 
 @pytest.fixture
-def test_layout_2() -> list[tuple[str, str]]:
+def test_layout_2() -> list[list[tuple[str, str] | None]]:
     return [
         [
             ('CD7', 'CD3'),
@@ -87,7 +87,7 @@ def test_layout_2() -> list[tuple[str, str]]:
 
 
 @pytest.fixture
-def test_layout_3() -> list[tuple[str, str]]:
+def test_layout_3() -> list[list[tuple[str, str]]]:
     return [
         [('CD5', 'CD19'), ('CD10', 'CD19'), ('CD10', 'CD20')],
         [('Lambda', 'Kappa'), ('CD20', 'CD38'), ('CD45', 'CD38')],

@@ -40,7 +40,7 @@ class ZoomPlot(QDialog):
         close_shortcut.activated.connect(self.closeRequested)
 
         self.biplot.activeColorChanged.connect(self.update_active_color)
-        configure_paint_shortcuts(self)
+        configure_paint_shortcuts(self)  # ty: ignore[invalid-argument-type]
 
     def update_active_color(self, color: Color) -> None:
         self.active_color = color

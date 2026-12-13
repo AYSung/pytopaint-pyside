@@ -68,7 +68,7 @@ class Biplot(QWidget):
     def __init__(
         self,
         data: pd.DataFrame,
-        axis_ticks: dict[str, list[tuple[int, str]]],
+        axis_ticks: dict[str, list[tuple[int, str | None]]],
         state: pd.DataFrame,
         x_channel: str | None,
         y_channel: str | None,
@@ -277,13 +277,17 @@ class Biplot(QWidget):
     def update_data(
         self,
         df: pd.DataFrame | None = None,
-        axis_ticks: dict[str, list[tuple[int, str]]] | None = None,
+        axis_ticks: dict[str, list[tuple[int, str | None]]] | None = None,
         state: pd.DataFrame | None = None,
     ):
         updater = BiplotUpdater(self, df, axis_ticks, state)
         QThreadPool.globalInstance().start(updater)
 
-    def set_data(self, df: pd.DataFrame, axis_ticks: dict[str, list[tuple[int, str]]]):
+    def set_data(
+        self,
+        df: pd.DataFrame,
+        axis_ticks: dict[str, list[tuple[int, str | None]]] | None,
+    ):
         self.df = df
 
         channels = sort_channels(self.df.columns)
@@ -291,8 +295,9 @@ class Biplot(QWidget):
             self.x_axis.channels = channels
             self.y_axis.channels = channels
 
-        self.x_axis.set_axis_ticks(axis_ticks)
-        self.y_axis.set_axis_ticks(axis_ticks)
+        if axis_ticks is not None:
+            self.x_axis.set_axis_ticks(axis_ticks)
+            self.y_axis.set_axis_ticks(axis_ticks)
 
     @Slot()
     def update_plot_data(self, state: pd.DataFrame | None = None):
@@ -411,14 +416,14 @@ class Biplot(QWidget):
         self.title_label.update_title(x_channel=x_channel, y_channel=y_channel)
 
     @override
-    def paintEvent(self, event: QEvent):
+    def paintEvent(self, _event: QEvent):
         o = QStyleOption()
         o.initFrom(self)
         p = QPainter(self)
         self.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, o, p, self)
 
     @property
-    def channels(self) -> tuple[str, str]:
+    def channels(self) -> tuple[str | None, str | None]:
         return self.x_axis.channel, self.y_axis.channel
 
     @Slot(int)
@@ -523,6 +528,8 @@ class PlotTitle(QLabel):
 class DotPlot(QLabel):
     pointsSelected = Signal(object, QMouseEvent)
 
+    color_indices: dict[Color, pd.Index[int]]
+
     def __init__(
         self,
         active_color: Color,
@@ -538,21 +545,19 @@ class DotPlot(QLabel):
         self.highlight_size = highlight_size
 
         self.reset_lasso()
+        self.color_indices = {}
         self.set_working_data(x_data=None, y_data=None, color_data=None)
         self.update_plot()
 
     def mouseMoveEvent(self, e: QMouseEvent):
-        if self.color_indices is None:
-            return
-
         if e.buttons() == Qt.MouseButton.MiddleButton:
             return
 
         pos = e.position()
         self.selection_geometry.append((pos.x(), self.resolution - pos.y()))
-        if self.last_x is None:  # First event.
-            self.last_x = pos.x()
-            self.last_y = pos.y()
+
+        if self.last_pos is None:  # First event.
+            self.last_pos = pos
             return  # Ignore the first time.
 
         canvas = self.pixmap()
@@ -563,32 +568,30 @@ class DotPlot(QLabel):
         elif e.buttons() == Qt.MouseButton.RightButton:
             pen.setColor(get_color_map()[Color.GREY])
         painter.setPen(pen)
-        painter.drawLine(self.last_x, self.last_y, pos.x(), pos.y())
+        painter.drawLine(self.last_pos, pos)
         painter.end()
         self.setPixmap(canvas)
 
-        self.last_x = pos.x()
-        self.last_y = pos.y()
+        self.last_pos = pos
 
     def mouseReleaseEvent(self, e: QMouseEvent):
-        if self.color_indices is None:
-            return
         self.pointsSelected.emit(self.selection_geometry, e)
         self.reset_lasso()
 
     def reset_lasso(self) -> None:
-        self.last_x = None
-        self.last_y = None
+        self.last_pos = None
         self.selection_geometry = []
 
     def set_working_data(
-        self, x_data: pd.Series, y_data: pd.Series, color_data: pd.Series
+        self,
+        x_data: pd.Series | None,
+        y_data: pd.Series | None,
+        color_data: pd.Series | None,
     ):
         self.x_data = x_data
         self.y_data = y_data
-        self.color_indices = (
-            indices_by_color(color_data) if color_data is not None else None
-        )
+        if color_data is not None:
+            self.color_indices = indices_by_color(color_data)
 
     @Slot(list)
     def update_highlighted_colors(self, highlighted_colors: list[Color]):
@@ -611,9 +614,6 @@ class DotPlot(QLabel):
         canvas = QPixmap(self.resolution, self.resolution)
         canvas.fill(background_color)
 
-        if self.color_indices is None:
-            return canvas
-
         painter = QPainter(canvas)
         painter.translate(0, self.resolution - 1)
         painter.scale(1, -1)
@@ -631,6 +631,9 @@ class DotPlot(QLabel):
         painter: QPainter,
         color_map: dict[Color, str],
     ) -> None:
+        if self.x_data is None or self.y_data is None:
+            return
+
         pen = QPen()
         pen.setColor(color_map[color])
         pen.setWidth(self.highlight_size if color in self.highlighted_colors else 1)
@@ -638,8 +641,8 @@ class DotPlot(QLabel):
 
         index = self.color_indices.get(color, pd.Index([]))
         painter.drawPointsNp(
-            self.x_data.loc[index].to_numpy(),
-            self.y_data.loc[index].to_numpy(),
+            self.x_data.loc[index].to_numpy(),  # ty: ignore[invalid-argument-type]
+            self.y_data.loc[index].to_numpy(),  # ty: ignore[invalid-argument-type]
         )
 
     @Slot(int)
@@ -675,7 +678,7 @@ class XAxis(QLabel):
         self,
         channel: str | None,
         channels: list[str],
-        axis_ticks: dict[str, list[tuple[int, str]]],
+        axis_ticks: dict[str, list[tuple[int, str | None]]],
         resolution: int,
         channel_fluor_map: dict[str, str],
     ):
@@ -693,7 +696,7 @@ class XAxis(QLabel):
 
         self.update_axis()
 
-    def set_axis_ticks(self, axis_ticks: dict[str, tuple[int, str]]):
+    def set_axis_ticks(self, axis_ticks: dict[str, list[tuple[int, str | None]]]):
         if self.axis_ticks != axis_ticks:
             self.axis_ticks = axis_ticks
             self.update_axis()
@@ -747,7 +750,7 @@ class XAxis(QLabel):
                     QRect(tick - 20, label_y, 40, 20),
                     label,
                     Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                )
+                )  # ty: ignore[no-matching-overload]
 
             font = QFont()
             painter.setFont(font)
@@ -755,7 +758,7 @@ class XAxis(QLabel):
                 canvas.rect(),
                 self.label,
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
-            )
+            )  # ty: ignore[no-matching-overload]
         painter.end()
 
         return canvas
@@ -784,7 +787,7 @@ class YAxis(QLabel):
         self,
         channel: str | None,
         channels: list[str],
-        axis_ticks: dict[str, list[tuple[int, str]]],
+        axis_ticks: dict[str, list[tuple[int, str | None]]],
         resolution: int,
         channel_fluor_map: dict[str, str],
     ):
@@ -802,7 +805,7 @@ class YAxis(QLabel):
 
         self.update_axis()
 
-    def set_axis_ticks(self, axis_ticks: dict[str, tuple[int, str]]):
+    def set_axis_ticks(self, axis_ticks: dict[str, list[tuple[int, str | None]]]):
         if self.axis_ticks != axis_ticks:
             self.axis_ticks = axis_ticks
             self.update_axis()
@@ -865,13 +868,13 @@ class YAxis(QLabel):
                     QRect(tick - 20, label_x, 40, 20),
                     label,
                     Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
-                )
+                )  # ty: ignore[no-matching-overload]
 
             painter.drawText(
                 canvas.rect().transposed(),
                 self.label,
                 Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
-            )
+            )  # ty: ignore[no-matching-overload]
         painter.end()
 
         return canvas
@@ -897,14 +900,14 @@ class BiplotUpdater(QRunnable):
     biplot: Biplot
     data: pd.DataFrame | None
     state: pd.DataFrame | None
-    axis_ticks: dict[str, list[tuple[int, str]]]
+    axis_ticks: dict[str, list[tuple[int, str | None]]] | None
 
     def __init__(
         self,
         biplot: Biplot,
-        data: pd.DataFrame,
-        axis_ticks: dict[str, list[tuple[int, str]]],
-        state: pd.DataFrame,
+        data: pd.DataFrame | None,
+        axis_ticks: dict[str, list[tuple[int, str | None]]] | None,
+        state: pd.DataFrame | None,
     ):
         super().__init__()
         self.biplot = biplot

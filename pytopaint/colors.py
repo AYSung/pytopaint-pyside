@@ -5,6 +5,7 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+from collections.abc import Iterable
 from enum import IntEnum
 from typing import NamedTuple
 
@@ -79,7 +80,7 @@ COLOR_INFO = {
 }
 
 
-def sort_colors(colors: list[Color]) -> list[Color]:
+def sort_colors(colors: Iterable[Color]) -> list[Color]:
     return sorted(colors, key=lambda c: COLOR_INFO[c].order)
 
 
@@ -112,12 +113,12 @@ def get_color_map() -> dict[Color, str]:
 
 
 def add_color_to_series(s: pd.Series, color: Color) -> pd.Series:
-    s.loc[lambda s: ~s.isin(COLOR_INFO[color].related_colors)] += color
+    s.loc[lambda s: ~s.isin(COLOR_INFO[color].related_colors)] += color  # ty: ignore[invalid-assignment]
     return s.clip(upper=Color.WHITE)
 
 
 def subtract_color_from_series(s: pd.Series, color: Color) -> pd.Series:
-    s.loc[lambda s: s.isin(COLOR_INFO[color].related_colors)] -= color
+    s.loc[lambda s: s.isin(COLOR_INFO[color].related_colors)] -= color  # ty: ignore[invalid-assignment]
     return s.clip(lower=Color.GREY)
 
 
@@ -144,7 +145,7 @@ def events_by_color(s: pd.Series) -> dict[Color, int]:
 def ratios_by_color(
     antecedent_color: Color,
     percents: dict[Color, float],
-) -> dict[Color, float]:
+) -> dict[Color, tuple[float, float]]:
     antecedent_percent = percents.get(antecedent_color, 0)
     if antecedent_color == Color.GREY or antecedent_percent == 0:
         return {}

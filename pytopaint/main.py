@@ -114,7 +114,7 @@ class MainWindow(QMainWindow):
             min(self.screen().availableSize().height(), 675),
         )
 
-        self.resize(self.centralWidget().sizeHint())
+        self.resize(self.centralWidget().sizeHint())  # ty: ignore[missing-union-attribute]
 
     @Slot()
     def load_layout(self) -> None:
@@ -200,7 +200,7 @@ class MainWindow(QMainWindow):
         if self.painter_tabs.count() == 1:
             channels = self.get_active_painter().data.fluoro_channels
         elif self.painter_tabs.count() > 1:
-            dialog = TubeSelector(self.painter_tabs.painters, 'Copy IP Template', self)
+            dialog = TubeSelector(self.painter_tabs.painters_, 'Copy IP Template', self)
 
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 selected_channels = (
@@ -430,7 +430,7 @@ class MainWindow(QMainWindow):
         export_pdf.setShortcut(QKeySequence('Ctrl+P'))
         export_pdf.triggered.connect(
             lambda: self.io_manager.export_to_pdf(
-                self.painter_tabs.painters, parent=self
+                self.painter_tabs.painters_, parent=self
             )
         )
         reporting_menu.addAction(export_pdf)
