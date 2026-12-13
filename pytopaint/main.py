@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QGridLayout,
-    QLayout,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -83,8 +82,11 @@ class MainWindow(QMainWindow):
         self.colorPaletteChanged.connect(self.painter_tabs.colorPaletteChanged)
 
         self.io_manager = IOManager(self)
-        self.io_manager.fileOpened.connect(self.painter_tabs.add_painter)
+        self.io_manager.filesOpened.connect(self.painter_tabs.add_painters)
+        self.io_manager.filesOpened.connect(self.unlock_window_size)
         self.io_manager.finished.connect(self.painter_tabs.setUpdatesEnabled)
+        self.painter_tabs.allTabsClosed.connect(self.io_manager.reset_case_dir)
+        self.painter_tabs.allTabsClosed.connect(self.lock_window_size)
 
         self.configure_menu_bar()
 
@@ -93,12 +95,26 @@ class MainWindow(QMainWindow):
         central_layout.setSpacing(0)
         central_layout.addWidget(self.painter_tabs, 0, 0)
         central_widget.setLayout(central_layout)
-        self.layout().setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
-
         self.setCentralWidget(central_widget)
+
+        self.lock_window_size()
         self.load_position()
 
         self.setAcceptDrops(True)
+
+    @Slot()
+    def lock_window_size(self) -> None:
+        self.setFixedSize(600, 400)
+
+    @Slot()
+    def unlock_window_size(self) -> None:
+        self.setMaximumSize(self.screen().availableSize())
+        self.setMinimumSize(
+            min(self.screen().availableSize().width(), 1260),
+            min(self.screen().availableSize().height(), 675),
+        )
+
+        self.resize(self.centralWidget().sizeHint())  # ty: ignore[missing-union-attribute]
 
     @Slot()
     def load_layout(self) -> None:
@@ -129,7 +145,7 @@ class MainWindow(QMainWindow):
         reset_painter_layout_directory()
 
     def get_active_painter(self) -> Painter:
-        return self.painter_tabs.currentWidget()
+        return self.painter_tabs.currentWidget()  # ty: ignore[invalid-explicit-return]
 
     @Slot()
     def subsample(self) -> None:
@@ -184,7 +200,7 @@ class MainWindow(QMainWindow):
         if self.painter_tabs.count() == 1:
             channels = self.get_active_painter().data.fluoro_channels
         elif self.painter_tabs.count() > 1:
-            dialog = TubeSelector(self.painter_tabs.painters, 'Copy IP Template', self)
+            dialog = TubeSelector(self.painter_tabs.painters_, 'Copy IP Template', self)
 
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 selected_channels = (
@@ -229,6 +245,13 @@ class MainWindow(QMainWindow):
         # File Menu
         file_menu = menu_bar.addMenu('&File')
 
+        new_case_action = QAction('&New Case', self)
+        new_case_action.setShortcut(QKeySequence('Ctrl+N'))
+        new_case_action.triggered.connect(self.open_new_case)
+        file_menu.addAction(new_case_action)
+
+        file_menu.addSeparator()
+
         open_file_action = QAction('&Open File(s)', self)
         open_file_action.setShortcut(QKeySequence.StandardKey.Open)
         open_file_action.triggered.connect(self.io_manager.open_files_dialog)
@@ -239,17 +262,14 @@ class MainWindow(QMainWindow):
         open_dir_action.triggered.connect(self.io_manager.open_dir_dialog)
         file_menu.addAction(open_dir_action)
 
-        new_case_action = QAction('Close Tabs and Open &New Directory', self)
-        new_case_action.setShortcut(QKeySequence('Ctrl+N'))
-        new_case_action.triggered.connect(self.open_new_case)
-        file_menu.addAction(new_case_action)
+        file_menu.addSeparator()
 
         save_session_action = QAction('&Save Session As', self, enabled=False)
         save_session_action.triggered.connect(
             lambda: self.io_manager.save_session(self.get_active_painter())
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: save_session_action.setEnabled(self.painter_tabs.count())
+            lambda: save_session_action.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(save_session_action)
 
@@ -261,7 +281,8 @@ class MainWindow(QMainWindow):
         )
         self.painter_tabs.currentChanged.connect(
             lambda: export_fcs_action.setEnabled(
-                self.painter_tabs.count() and self.get_active_painter().fcs is not None
+                (self.painter_tabs.count() > 0)
+                and (self.get_active_painter().fcs is not None)
             )
         )
         file_menu.addAction(export_fcs_action)
@@ -272,7 +293,7 @@ class MainWindow(QMainWindow):
             lambda: file_info_dialog(self, self.get_active_painter().data).exec()
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: file_info_action.setEnabled(self.painter_tabs.count())
+            lambda: file_info_action.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(file_info_action)
 
@@ -284,7 +305,7 @@ class MainWindow(QMainWindow):
             )
         )
         self.painter_tabs.currentChanged.connect(
-            lambda: close_current_tab.setEnabled(self.painter_tabs.count())
+            lambda: close_current_tab.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(close_current_tab)
 
@@ -292,7 +313,7 @@ class MainWindow(QMainWindow):
         close_all_tabs.setShortcut(QKeySequence('Ctrl+Shift+W'))
         close_all_tabs.triggered.connect(self.painter_tabs.close_all_tabs)
         self.painter_tabs.currentChanged.connect(
-            lambda: close_all_tabs.setEnabled(self.painter_tabs.count())
+            lambda: close_all_tabs.setEnabled(self.painter_tabs.count() > 0)
         )
         file_menu.addAction(close_all_tabs)
 
@@ -308,7 +329,7 @@ class MainWindow(QMainWindow):
         paint_menu = menu_bar.addMenu('&Paint')
         paint_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: paint_menu.setEnabled(self.painter_tabs.count())
+            lambda: paint_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         subsample_action = QAction('Subsample Data...', self)
         subsample_action.triggered.connect(self.subsample)
@@ -343,7 +364,7 @@ class MainWindow(QMainWindow):
         layout_menu = menu_bar.addMenu('&Layout')
         layout_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: layout_menu.setEnabled(self.painter_tabs.count())
+            lambda: layout_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         save_layout_action = QAction('Save Layout...', self)
         save_layout_action.triggered.connect(
@@ -387,7 +408,7 @@ class MainWindow(QMainWindow):
         analyze_menu = menu_bar.addMenu('&Analyze')
         analyze_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: analyze_menu.setEnabled(self.painter_tabs.count())
+            lambda: analyze_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         pca_action = QAction('PCA', self)
         pca_action.triggered.connect(lambda: self.get_active_painter().start_pca())
@@ -400,7 +421,7 @@ class MainWindow(QMainWindow):
         reporting_menu = menu_bar.addMenu('&Reporting')
         reporting_menu.setEnabled(False)
         self.painter_tabs.currentChanged.connect(
-            lambda: reporting_menu.setEnabled(self.painter_tabs.count())
+            lambda: reporting_menu.setEnabled(self.painter_tabs.count() > 0)
         )
         generate_ip_template = QAction('Copy IP Template', self)
         generate_ip_template.triggered.connect(self.copy_ip_template)
@@ -409,7 +430,7 @@ class MainWindow(QMainWindow):
         export_pdf.setShortcut(QKeySequence('Ctrl+P'))
         export_pdf.triggered.connect(
             lambda: self.io_manager.export_to_pdf(
-                self.painter_tabs.painters, parent=self
+                self.painter_tabs.painters_, parent=self
             )
         )
         reporting_menu.addAction(export_pdf)
@@ -430,7 +451,7 @@ class MainWindow(QMainWindow):
     @Slot()
     def open_new_case(self):
         self.painter_tabs.close_all_tabs()
-        self.io_manager.open_dir_dialog()
+        self.io_manager.open_case_dialog()
 
     def closeEvent(self, event):
         set_window_position(self.pos())

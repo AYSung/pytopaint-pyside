@@ -6,8 +6,9 @@
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 from importlib import resources
+from importlib.resources import as_file
+from importlib.resources.abc import Traversable
 from itertools import chain
-from pathlib import Path
 
 import pandas as pd
 import yaml
@@ -197,9 +198,9 @@ def get_report_layout(data_channels: list[str]) -> ReportLayout:
     return list(filter(_is_in_data, map(_replace_channels, best_layout)))
 
 
-def _import_report_layout(path: Path) -> ReportLayout:
-    with open(path) as stream:
-        return list(map(tuple, yaml.safe_load(stream)))
+def _import_report_layout(path: Traversable) -> ReportLayout:
+    with as_file(path) as filepath, open(filepath) as stream:
+        return [tuple(axes) for axes in yaml.safe_load(stream)]
 
 
 def import_report_layouts() -> list[ReportLayout]:

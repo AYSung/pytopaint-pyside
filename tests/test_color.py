@@ -311,39 +311,21 @@ def test_ratios_by_colors():
 def test_zappable():
     assert is_zappable(
         Color.RED,
-        {
-            Color.RED: pd.Index([1, 2, 3]),
-            Color.BLUE: pd.Index([1, 2, 3]),
-            Color.MAGENTA: pd.Index([1, 2, 3]),
-        },
+        {Color.RED: 3, Color.BLUE: 3, Color.MAGENTA: 3},
     )
     assert is_zappable(
         Color.BLUE,
-        {
-            Color.RED: pd.Index([1, 2, 3]),
-            Color.BLUE: pd.Index([1, 2, 3]),
-            Color.MAGENTA: pd.Index([1, 2, 3]),
-        },
+        {Color.RED: 3, Color.BLUE: 3, Color.MAGENTA: 3},
     )
     assert is_zappable(
         Color.BLUE,
-        {
-            Color.WHITE: pd.Index([1, 2, 3]),
-        },
+        {Color.WHITE: 3},
     )
     assert not is_zappable(
         Color.GREEN,
-        {
-            Color.RED: pd.Index([1, 2, 3]),
-            Color.BLUE: pd.Index([1, 2, 3]),
-            Color.MAGENTA: pd.Index([1, 2, 3]),
-        },
+        {Color.RED: 3, Color.BLUE: 3, Color.MAGENTA: 3},
     )
     assert not is_zappable(
         Color.YELLOW,
-        {
-            Color.RED: pd.Index([1, 2, 3]),
-            Color.BLUE: pd.Index([1, 2, 3]),
-            Color.MAGENTA: pd.Index([1, 2, 3]),
-        },
+        {Color.RED: 3, Color.BLUE: 3, Color.MAGENTA: 3},
     )

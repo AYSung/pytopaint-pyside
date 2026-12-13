@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from pytopaint.config import (
     get_default_highlight_size,
+    get_default_scaling_factor,
     get_lower_asinh_bound,
     get_resolution,
     get_upper_asinh_bound,
@@ -45,7 +46,7 @@ def about_dialog(parent: QWidget) -> None:
     return QMessageBox.about(
         parent,
         'About PytoPaint',
-        'PytoPaint v0.4.3 (pre-release)\n\n\nCreated by Andrew Y. Sung\n\nLast updated November 2026\n\nFor research and educational use only.',
+        'PytoPaint v0.5.0 (pre-release)\n\n\nCreated by Andrew Y. Sung\n\nLast updated November 2026\n\nFor research and educational use only.',
     )
 
 
@@ -113,9 +114,9 @@ def shortcut_dialog(parent: QWidget) -> QDialog:
     column_1.addWidget(
         _shortcut_table(
             [
+                ('New Case', 'Ctrl + N'),
                 ('Open File(s)', 'Ctrl + O'),
                 ('Open Directory', 'Ctrl + Shift + O'),
-                ('Close Tabs and Open Directory', 'Ctrl + N'),
                 ('Export PDF Report', 'Ctrl + P'),
                 ('Close Current Tab', 'Ctrl + W'),
                 ('Close All Tabs', 'Ctrl + Shift + W'),

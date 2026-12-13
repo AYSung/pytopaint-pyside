@@ -5,6 +5,7 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+
 import pandas as pd
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QAction, QIcon, QMouseEvent, QPainter, QPixmap
@@ -37,9 +38,12 @@ class Palette(QWidget):
     highlightsUpdated = Signal(list)
     colorPaletteChanged = Signal()
 
-    def __init__(self, state: pd.DataFrame, memory_states: dict[int, pd.DataFrame]):
+    def __init__(
+        self, state: pd.DataFrame, memory_states: dict[int, pd.DataFrame | None]
+    ):
         super().__init__()
         self.setStyleSheet('color: #bababa')
+        self.setMinimumWidth(1245)
 
         layout = QHBoxLayout()
         layout.setSpacing(0)
@@ -49,6 +53,7 @@ class Palette(QWidget):
         self.total_events_label.setFixedWidth(150)
         self.total_events_label.setStyleSheet('QLabel { margin: 0px 0px 0px 10px }')
         layout.addWidget(self.total_events_label)
+        layout.addSpacing(20)
 
         self.color_labels = {c: ColorLabel(c) for c in COLOR_INFO}
         for color_label in self.color_labels.values():
@@ -85,7 +90,7 @@ class Palette(QWidget):
 
         self.eventsUpdated.emit(events, total_events)
 
-    def paintEvent(self, _: QStyle.PrimitiveElement):
+    def paintEvent(self, _):
         o = QStyleOption()
         o.initFrom(self)
         p = QPainter(self)
@@ -343,7 +348,7 @@ class ColorLabel(QWidget):
 
             send_to_snapshot_menu = QMenu(
                 'Send to Snapshot...', enabled=self.has_events
-            )
+            )  # ty: ignore[no-matching-overload]
             send_to_snapshot_actions = [_send_to_snapshot_action(i) for i in range(5)]
             send_to_snapshot_menu.addActions(send_to_snapshot_actions)
             menu.addMenu(send_to_snapshot_menu)
@@ -469,7 +474,7 @@ class MemorySlot(QToolButton):
 
         recall_color_menu = QMenu(
             'Recall Color...', enabled=len(self.color_percents) > 0
-        )
+        )  # ty: ignore[no-matching-overload]
         recall_color_actions = [
             _color_action(color, percent, MenuAction.RECALL_STATE)
             for color, percent in self.color_percents.items()
@@ -477,7 +482,7 @@ class MemorySlot(QToolButton):
         recall_color_menu.addActions(recall_color_actions)
         menu.addMenu(recall_color_menu)
 
-        pop_color_menu = QMenu('Pop Color...', enabled=len(self.color_percents) > 0)
+        pop_color_menu = QMenu('Pop Color...', enabled=len(self.color_percents) > 0)  # ty: ignore[no-matching-overload]
         pop_color_actions = [
             _color_action(color, percent, MenuAction.POP_COLOR_FROM_STATE)
             for color, percent in self.color_percents.items()
@@ -503,7 +508,7 @@ class MemorySlot(QToolButton):
 
         forget_color_menu = QMenu(
             'Forget Color...', enabled=len(self.color_percents) > 0
-        )
+        )  # ty: ignore[no-matching-overload]
         forget_color_actions = [
             _color_action(color, percent, MenuAction.CLEAR_COLOR_FROM_STATE)
             for color, percent in self.color_percents.items()
@@ -539,10 +544,10 @@ class MemorySlot(QToolButton):
         ):
             self.clear_state()
 
-    def update_state(self, state: pd.Dataframe | None):
+    def update_state(self, state: pd.DataFrame | None):
         self.has_events = state is not None
 
-        if not self.has_events:
+        if state is None:
             self.color_percents = {}
             self.setStyleSheet(f'background-color: {"#121212"}')
         else:

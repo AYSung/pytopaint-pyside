@@ -28,7 +28,9 @@ class LayoutConfig:
 
     @property
     def channels(self) -> list[str]:
-        return sort_channels(set(chain(*self.grid.values())))
+        return sort_channels(
+            set(chain.from_iterable(x for x in self.grid.values() if x is not None))
+        )
 
     @property
     def rows(self) -> int:
@@ -38,11 +40,11 @@ class LayoutConfig:
         return max([y for x, y in self.grid if x == row]) + 1
 
     def biplot_score(self, panel: list[str]) -> float:
-        return len(
-            [(x, y) for x, y in self.grid.values() if x in panel and y in panel]
-        ) / len(
-            [(x, y) for x, y in self.grid.values() if x is not None and y is not None]
-        )
+        return sum(
+            1
+            for x in self.grid.values()
+            if x is not None and x[0] in panel and x[1] in panel
+        ) / sum(1 for x in self.grid.values() if x is not None and all(x))
 
     def channel_score(self, panel: list[str]) -> float:
         return len([channel for channel in self.channels if channel in panel]) / len(
@@ -51,7 +53,7 @@ class LayoutConfig:
 
 
 def to_grid(
-    layout: list[list[tuple[str, str]]],
+    layout: list[list[tuple[str, str] | None]],
 ) -> dict[tuple[int, int], tuple[str, str]]:
     return {
         (x, y): tuple(channels)
@@ -93,10 +95,7 @@ def get_best_layout_match(
 def replace_unused_channels(
     layout: LayoutConfig, data_channels: list[str]
 ) -> LayoutConfig:
-    def _replace_channel(channels: list[str] | None) -> tuple[str, str]:
-        if channels is None:
-            return None
-
+    def _replace_channel(channels: tuple[str, str]) -> tuple[str, str]:
         x_channel, y_channel = channels
         if x_channel in unused_channel_map:
             x_channel = unused_channel_map[x_channel]
@@ -122,9 +121,9 @@ def replace_unused_channels(
 
 
 def dict_to_yaml(
-    layout_grid: dict[tuple[int, int], tuple[str, str]],
-) -> list[list[list[str, str]]]:
-    def _get_channels(x: int, y: int) -> list[str, str]:
+    layout_grid: dict[tuple[int, int], tuple[str | None, str | None]],
+) -> list[list[list[str | None] | None]]:
+    def _get_channels(x: int, y: int) -> list[str | None] | None:
         channels = layout_grid.get((x, y), None)
         return list(channels) if channels is not None else None
 

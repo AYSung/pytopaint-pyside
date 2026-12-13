@@ -14,6 +14,7 @@ import anndata as ad
 import flowio
 import flowutils
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 
 from pytopaint.channels import clean_marker_name, sort_channels
@@ -30,9 +31,11 @@ from pytopaint.layout import dict_to_yaml, get_best_layout, to_grid
 
 class FlowData:
     adata: ad.AnnData
+    fcs: flowio.FlowData | None
 
-    def __init__(self, adata: ad.AnnData) -> None:
+    def __init__(self, adata: ad.AnnData, fcs: flowio.FlowData | None = None) -> None:
         self.adata = adata
+        self.fcs = fcs
 
         self.set_scale(
             scaling_factor=adata.uns.get(
@@ -53,18 +56,18 @@ class FlowData:
     @classmethod
     def from_fcs(cls, fcs: flowio.FlowData):
         cleaned_channel_names = clean_channel_names(fcs)
-        empty_channel_mask: np.array[bool] = cleaned_channel_names != ''
+        empty_channel_mask: npt.NDArray[np.bool] = cleaned_channel_names != ''
         adata = ad.AnnData(X=compensate(fcs)[:, empty_channel_mask].astype(np.float32))
 
         adata.uns['filename'] = fcs.name
-        adata.uns['tube'] = fcs.text.get('tube name')
-        adata.uns['case_id'] = extract_case_number(Path(fcs.name).stem)
+        adata.uns['tube'] = fcs.text.get('tube name', '')
+        adata.uns['case_id'] = extract_case_number(Path(str(fcs.name)).stem)
 
         bit_mode = extract_bit_mode(fcs)
         adata.uns['bit_mode'] = bit_mode
         adata.uns['scaling_factor'] = get_default_scaling_factor(bit_mode)
 
-        adata.var_names = cleaned_channel_names[empty_channel_mask]
+        adata.var.index = cleaned_channel_names[empty_channel_mask]
         adata.var['channel_type'] = np.select(
             [
                 adata.var_names.isin(cleaned_channel_names[fcs.scatter_indices]),
@@ -79,7 +82,7 @@ class FlowData:
         adata.obs['color'] = Color.GREY
         adata.obs['visible'] = True
 
-        return cls(adata)
+        return cls(adata, fcs)
 
     @property
     def id(self) -> str:
@@ -98,15 +101,16 @@ class FlowData:
 
     @property
     def filename(self) -> str:
-        return self.adata.uns.get('filename')
+        return self.adata.uns.get('filename', '')
 
     @property
-    def event_count(self) -> str:
+    def event_count(self) -> int:
         return self.adata.n_obs
 
     @property
     def tube(self) -> str:
-        return self.adata.uns.get('tube')
+        tube = self.adata.uns.get('tube')
+        return tube if tube is not None else ''
 
     @property
     def highlighted_colors(self) -> list[Color]:
@@ -182,7 +186,7 @@ class FlowData:
 
     def set_scale(
         self,
-        scaling_factor: int,
+        scaling_factor: float,
         lower_asinh_bound: float,
         upper_asinh_bound: float,
     ) -> None:
@@ -199,22 +203,24 @@ class FlowData:
     def set_size(self, bins: int) -> None:
         self.adata.layers['bin'] = discretize_data(self.adata, bins)
         self.binned_df = pd.DataFrame(
-            self.adata.layers['bin'], columns=self.adata.var_names
+            self.adata.layers['bin'],
+            columns=self.adata.var_names,
         )
         self.axis_ticks = get_axis_ticks(self.adata, bins)
 
     def set_zoom(self, bins: int) -> None:
         self.adata.layers['zoom'] = discretize_data(self.adata, bins)
         self.zoom_df = pd.DataFrame(
-            self.adata.layers['zoom'], columns=self.adata.var_names
+            self.adata.layers['zoom'],
+            columns=self.adata.var_names,
         )
         self.zoom_axis_ticks = get_axis_ticks(self.adata, bins)
 
     def update_session_state(
         self,
         state: pd.DataFrame,
-        memory_states: dict[int, pd.DataFrame],
-        layout: dict[tuple[int, int], tuple[str, str]],
+        memory_states: dict[int, pd.DataFrame | None],
+        layout: dict[tuple[int, int], tuple[str | None, str | None]],
         highlighted_colors: list[Color],
     ):
         def _copy_state(_state: pd.DataFrame) -> pd.DataFrame:
@@ -251,7 +257,7 @@ class FlowData:
         for key in analysis_keys:
             self.adata.obsm.pop(key)
 
-    def _load_analysis(self, data: np.ndarray, columns: list[str]) -> None:
+    def _load_analysis(self, data: npt.NDArray, columns: list[str]) -> None:
         arr, axis_ticks = get_analysis_dims(data, columns, get_resolution())
         zoom_arr, zoom_axis_ticks = get_analysis_dims(
             data, columns, get_zoom_resolution()
@@ -276,7 +282,7 @@ def extract_bit_mode(fcs: flowio.FlowData) -> int:
     return int(math.log2(pnr))
 
 
-def clean_channel_names(fcs: flowio.FlowData) -> np.ndarray[str]:
+def clean_channel_names(fcs: flowio.FlowData) -> npt.NDArray[np.str_]:
     return np.where(
         np.isin(
             np.arange(0, fcs.channel_count), fcs.scatter_indices + [fcs.time_index]
@@ -350,30 +356,32 @@ def clip_xform_data(adata: ad.AnnData) -> np.ndarray:
 
 def discretize_data(adata: ad.AnnData, bins: int) -> np.ndarray:
     arr = clip_xform_data(adata)
-    bounds = adata.var[['lower_bound', 'upper_bound']].to_dict(orient='records')
-    return np.array(
-        [
-            discretize_array(**bounds[i], bins=bins, arr=row)
-            for i, row in enumerate(arr.T)
-        ]
-    ).T.astype(np.uint16)
+    lower_bounds = adata.var['lower_bound'].to_numpy()
+    bin_widths = (
+        (adata.var['upper_bound'] - adata.var['lower_bound']) / bins
+    ).to_numpy()
+    return ((arr - lower_bounds) // bin_widths).astype(np.uint16)
 
 
 def discretize_array(
-    lower_bound: float, upper_bound: float, bins: int, arr: np.ndarray
-) -> np.ndarray:
-    bins = np.linspace(lower_bound, upper_bound, num=bins)
-    return np.searchsorted(bins, arr, side='left')
+    lower_bound: float, upper_bound: float, bins: int, arr: npt.NDArray
+) -> npt.NDArray:
+    bin_width = (upper_bound - lower_bound) / bins
+    return (arr - lower_bound) // bin_width
 
 
-def get_axis_ticks(adata: ad.AnnData, bins: int) -> dict[str, list[tuple[int, str]]]:
-    def _scatter_axis_ticks(channel: str) -> list[tuple[int, str]]:
+def get_axis_ticks(
+    adata: ad.AnnData, bins: int
+) -> dict[str, list[tuple[int, str | None]]]:
+    def _scatter_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
-            **bounds[channel], bins=bins, arr=SCATTER_TICK_VALUES
+            **bounds[channel],
+            bins=bins,
+            arr=SCATTER_TICK_VALUES,
         )
         return list(zip(tick_positions, SCATTER_TICK_LABELS))
 
-    def _fluoro_axis_ticks(channel: str) -> list[tuple[int, str]]:
+    def _fluoro_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         upper_bound = bounds[channel]['upper_bound']
         tick_values = np.fromiter(
             filter(lambda x: x < upper_bound, FLUORO_TICK_VALUES),
@@ -382,7 +390,7 @@ def get_axis_ticks(adata: ad.AnnData, bins: int) -> dict[str, list[tuple[int, st
         tick_positions = discretize_array(**bounds[channel], bins=bins, arr=tick_values)
         return list(zip(tick_positions, FLUORO_TICK_LABELS))
 
-    def _other_axis_ticks(channel: str) -> list[tuple[int, str]]:
+    def _other_axis_ticks(channel: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
             **bounds[channel],
             bins=bins,
@@ -436,9 +444,9 @@ def extract_case_number(filename: str) -> str:
 
 
 def get_analysis_dims(
-    data: np.ndarray, columns: list[str], bins: int
-) -> tuple[np.ndarray, dict[str, list[tuple[int, str]]]]:
-    def _umap_axis_ticks(column: str) -> list[tuple[int, str]]:
+    data: npt.NDArray, columns: list[str], bins: int
+) -> tuple[np.ndarray, dict[str, list[tuple[int, str | None]]]]:
+    def _umap_axis_ticks(column: str) -> list[tuple[int, str | None]]:
         tick_positions = discretize_array(
             **bounds[column], bins=bins, arr=np.array([0])
         )

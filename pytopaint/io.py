@@ -14,7 +14,7 @@ from pathlib import Path
 import anndata as ad
 import flowio
 import yaml
-from PySide6.QtCore import QDir, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QUrl, Signal, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -23,27 +23,94 @@ from PySide6.QtWidgets import (
 )
 
 from pytopaint.config import get_painter_layout_directory
+from pytopaint.flowdata import FlowData
 from pytopaint.layout import LayoutConfig
 from pytopaint.reporting import generate_pdf
 from pytopaint.widgets.dialogs import TubeSelector
 from pytopaint.widgets.painter import Painter
 
 
+class IOPaths:
+    _last_file: Path | None
+    _last_file_parent: Path | None
+    _last_case: Path | None
+    _last_case_parent: Path | None
+    _last_save: Path | None
+
+    def __init__(self):
+        self._last_file = None
+        self._last_file_parent = None
+        self._last_case = None
+        self._last_case_parent = None
+        self._last_save = None
+
+    @property
+    def home(self) -> Path:
+        return Path.home()
+
+    @property
+    def last_file_dir(self) -> str:
+        return str(
+            self._last_file
+            or self._last_file_parent
+            or self._last_case
+            or self._last_case_parent
+            or self.home
+        )
+
+    @property
+    def last_file_parent_dir(self) -> str:
+        return str(self._last_file_parent or self._last_case_parent or self.home)
+
+    @property
+    def last_case_dir(self) -> str:
+        return str(self._last_case or self.home)
+
+    @property
+    def last_case_parent_dir(self) -> str:
+        return str(self._last_case_parent or self._last_file_parent or self.home)
+
+    @property
+    def last_save_dir(self) -> str:
+        return str(self._last_save or self.home)
+
+    def reset_case_dir(self) -> None:
+        self._last_case = None
+
+    def set_case_dir(self, path: Path) -> None:
+        self._last_case = path
+
+    def set_case_parent_dir(self, path: Path) -> None:
+        self._last_case_parent = path
+
+    def set_file_dir(self, path: Path) -> None:
+        self._last_file = path
+
+    def set_file_parent_dir(self, path: Path) -> None:
+        self._last_file_parent = path
+
+    def set_save_dir(self, path: Path) -> None:
+        self._last_save = path
+
+
 class IOManager(QObject):
-    fileOpened = Signal(object)
+    filesOpened = Signal(object)
     finished = Signal(bool)
+
+    saved_paths: IOPaths
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.last_open_dir = QDir.homePath()
-        self.last_open_file_dir = QDir.homePath()
-        self.last_save_dir = QDir.homePath()
+        self.saved_paths = IOPaths()
         self.file_parsers = {'.fcs': open_fcs, '.h5ad': open_session}
 
+    @Slot()
+    def reset_case_dir(self):
+        self.saved_paths.reset_case_dir()
+
     def open_files(self, files: list[Path]) -> None:
-        progress = QProgressDialog(
-            'Opening files...', 'Cancel', 0, len(files), self.parent()
-        )
+        progress = QProgressDialog('Opening files...', 'Cancel', 0, len(files), None)
+        painters = []
 
         progress.open()
         self.finished.emit(False)
@@ -53,13 +120,15 @@ class IOManager(QObject):
 
             try:
                 painter = self.file_parsers[file.suffix.lower()](file)
-                self.fileOpened.emit(painter)
-            except ValueError:
+                painters.append(painter)
+            except ValueError as e:
                 print(f'Error opening {file}')
+                print(e)
             finally:
                 progress.setValue(i)
                 QApplication.processEvents()
 
+        self.filesOpened.emit(painters)
         self.finished.emit(True)
 
     @Slot()
@@ -67,7 +136,7 @@ class IOManager(QObject):
         files, _ = QFileDialog.getOpenFileNames(
             None,
             'Select File(s)',
-            self.last_open_file_dir,
+            self.saved_paths.last_file_dir,
             'Flow Data (*.fcs *.h5ad)',
         )
 
@@ -76,40 +145,75 @@ class IOManager(QObject):
             return
 
         self.open_files(paths)
-        self.last_open_file_dir = str(paths[-1].parent)
+        last_file = paths[-1]
+        self.saved_paths.set_file_dir(last_file.parent)
+        self.saved_paths.set_file_parent_dir(last_file.parent.parent)
 
     @Slot()
     def open_dir_dialog(self) -> None:
         dir = QFileDialog.getExistingDirectory(
             None,
             'Select Directory',
-            self.last_open_dir,
+            self.saved_paths.last_file_parent_dir,
             QFileDialog.Option.ShowDirsOnly,
         )
+        if not dir:
+            return
+
         dir = Path(dir)
+        self.saved_paths.set_file_parent_dir(dir.parent)
         files = get_child_files(dir)
+
         if not files:
             return
 
         self.open_files(files)
-        self.last_open_file_dir = str(dir)
-        self.last_open_dir = str(dir.parent)
+        self.saved_paths.set_file_dir(dir)
+
+    @Slot()
+    def open_case_dialog(self) -> None:
+        dir = QFileDialog.getExistingDirectory(
+            None,
+            'Select Case Directory',
+            self.saved_paths.last_case_parent_dir,
+            QFileDialog.Option.ShowDirsOnly,
+        )
+
+        if not dir:
+            return
+
+        dir = Path(dir)
+        self.saved_paths.set_case_parent_dir(dir.parent)
+        files = get_child_files(dir)
+
+        if not files:
+            return
+
+        self.open_files(files)
+        self.saved_paths.set_case_dir(dir)
 
     def open_files_from_urls(self, urls: list[QUrl]) -> None:
         paths = get_files_from_urls(urls)
         if paths:
             self.open_files(paths)
+            last_file = paths[-1]
+            self.saved_paths.set_file_dir(last_file.parent)
+            self.saved_paths.set_file_parent_dir(last_file.parent.parent)
 
     @Slot()
     def export_fcs(self, painter: Painter) -> None:
         file_path, _ = QFileDialog.getSaveFileName(
             parent=None,
             caption='Export Deidentified FCS',
-            dir=self.last_save_dir,
+            dir=self.saved_paths.last_save_dir,
             filter='FCS (*.fcs)',
         )
         if not file_path:
             return
+
+        if painter.fcs is None:
+            raise NotImplementedError
+            # TODO: allow h5ad to export to fcs
 
         sample: flowio.FlowData = painter.fcs
         event_mask = painter.state['visible']
@@ -128,7 +232,7 @@ class IOManager(QObject):
         with open(file_path, 'wb') as f:
             f.write(stream.getbuffer())
 
-        self.last_save_dir = str(Path(file_path).parent)
+        self.saved_paths.set_save_dir(Path(file_path).parent)
 
     @Slot()
     def save_session(self, painter: Painter) -> None:
@@ -137,7 +241,7 @@ class IOManager(QObject):
         file_path, _ = QFileDialog.getSaveFileName(
             parent=None,
             caption='Save Session',
-            dir=self.last_save_dir,
+            dir=self.saved_paths.last_save_dir,
             filter='H5AD (*.h5ad)',
         )
         if not file_path:
@@ -147,17 +251,17 @@ class IOManager(QObject):
         temp_data.layers.clear()
         temp_data.write(filename=file_path, compression='gzip')
 
-        self.last_save_dir = str(Path(file_path).parent)
+        self.saved_paths.set_save_dir(Path(file_path).parent)
 
     @Slot()
-    def load_layout(self) -> LayoutConfig:
+    def load_layout(self) -> LayoutConfig | None:
         file_path, _ = QFileDialog.getOpenFileName(
             None, 'Load Layout', str(get_painter_layout_directory()), 'YAML (*.yml)'
         )
         if not file_path:
             return
 
-        return LayoutConfig.from_yaml(file_path)
+        return LayoutConfig.from_yaml(Path(file_path))
 
     def save_layout(self, painter: Painter) -> None:
         file_path, _ = QFileDialog.getSaveFileName(
@@ -193,11 +297,12 @@ class IOManager(QObject):
 
         case_numbers = {tube.data.case_id for tube in tubes}
         default_export_name = case_numbers.pop() if len(case_numbers) == 1 else ''
+        export_dir = self.saved_paths.last_case_dir
 
         file_path, _ = QFileDialog.getSaveFileName(
             parent=None,
             caption='Export PDF Report',
-            dir=self.last_open_file_dir + f'/{default_export_name}',
+            dir=export_dir + f'/{default_export_name}',
             filter='PDF (*.pdf)',
         )
 
@@ -214,21 +319,15 @@ def open_fcs(file: Path) -> Painter:
 
 def open_session(file: Path) -> Painter:
     adata = ad.io.read_h5ad(file)
-    return Painter.from_adata(adata)
+    return Painter(FlowData(adata))
 
 
 def get_child_files(dir: Path) -> list[Path]:
-    return list(
-        filter(_is_not_blank_or_viability, filter(_is_valid_file, dir.iterdir()))
-    )
+    return list(filter(_contains_filter_string, filter(_is_valid_file, dir.iterdir())))
 
 
-def _is_not_blank_or_viability(path: Path) -> bool:
-    return (
-        'blank' not in path.stem.lower()
-        and 'viability' not in path.stem.lower()
-        and 'cell count' not in path.stem.lower()
-    )
+def _contains_filter_string(path: Path) -> bool:
+    return not any(s in path.stem.lower() for s in ['blank', 'viability', 'cell count'])
 
 
 def _is_valid_filetype(path: Path) -> bool:

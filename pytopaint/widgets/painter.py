@@ -7,11 +7,12 @@
 
 from collections import deque
 from functools import wraps
+from typing import override
 
 import anndata as ad
 import flowio
 import pandas as pd
-from PySide6.QtCore import QThreadPool, Signal, Slot
+from PySide6.QtCore import QSize, Qt, QThreadPool, Signal, Slot
 from PySide6.QtGui import (
     QCursor,
     QKeySequence,
@@ -19,7 +20,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
-    QSizePolicy,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -59,11 +60,9 @@ class Painter(QWidget):
     menuActionTriggered = Signal(int, dict)
     memorySlotUpdated = Signal(int, object)
 
-    def __init__(self, data: FlowData, fcs: flowio.FlowData = None):
+    def __init__(self, data: FlowData):
         super().__init__()
         self.configure_shortcuts()
-
-        self.fcs = fcs
 
         self.paint_actions = {
             MenuAction.SET_ACTIVE: self.change_color,
@@ -112,13 +111,13 @@ class Painter(QWidget):
 
         self.memory_states = self.data.memory_states
 
-        palette = Palette(state=self.state, memory_states=self.memory_states)
-        palette.menuActionTriggered.connect(self.menuActionTriggered)
-        self.activeColorChanged.connect(palette.activeColorChanged)
-        self.stateChanged.connect(palette.update_labels)
-        self.highlightsUpdated.connect(palette.highlightsUpdated)
-        self.colorPaletteChanged.connect(palette.colorPaletteChanged)
-        self.memorySlotUpdated.connect(palette.update_memory_slot)
+        self.palette_bar = Palette(state=self.state, memory_states=self.memory_states)
+        self.palette_bar.menuActionTriggered.connect(self.menuActionTriggered)
+        self.activeColorChanged.connect(self.palette_bar.activeColorChanged)
+        self.stateChanged.connect(self.palette_bar.update_labels)
+        self.highlightsUpdated.connect(self.palette_bar.highlightsUpdated)
+        self.colorPaletteChanged.connect(self.palette_bar.colorPaletteChanged)
+        self.memorySlotUpdated.connect(self.palette_bar.update_memory_slot)
 
         self.biplot_grid = BiplotGrid(
             data=self.data,
@@ -137,28 +136,51 @@ class Painter(QWidget):
         self.highlightSizeChanged.connect(self.biplot_grid.update_highlight_size)
         self.zoomTriggered.connect(self.biplot_grid.open_zoom)
 
-        biplot_grid_container = QWidget()
-        biplot_grid_container.setSizePolicy(
-            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        biplot_scroll_area = QScrollArea(self)
+        biplot_scroll_area.setWidgetResizable(True)
+        biplot_scroll_area.setStyleSheet(
+            """
+            QScrollArea {
+                background-color: transparent;
+            }
+            """
         )
-        biplot_grid_container.setLayout(self.biplot_grid)
-        self.biplot_grid.update_layout(self.data.layout)
+        biplot_scroll_area.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        biplot_scroll_area.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
 
-        layout = QVBoxLayout()
+        self.biplot_grid_container = QWidget()
+        self.biplot_grid_container.setLayout(self.biplot_grid)
+        self.biplot_grid.update_layout(self.data.layout)
+        biplot_scroll_area.setWidget(self.biplot_grid_container)
+
+        layout = QVBoxLayout(self)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(palette)
-        layout.addWidget(biplot_grid_container)
-        layout.addStretch()
-        self.setLayout(layout)
+        layout.addWidget(self.palette_bar)
+        layout.addWidget(biplot_scroll_area)
 
         self.activeColorChanged.emit(self.active_color)
         self.highlightsUpdated.emit(self.highlighted_colors)
 
+    @property
+    def fcs(self) -> flowio.FlowData | None:
+        return self.data.fcs
+
+    @override
+    def sizeHint(self) -> QSize:
+        return QSize(
+            max(self.palette_bar.width(), self.biplot_grid_container.width()),
+            self.biplot_grid_container.height() + self.palette_bar.height() + 10,
+        )
+
     @classmethod
     def from_fcs(cls, fcs: flowio.FlowData):
         data = FlowData.from_fcs(fcs)
-        return cls(data, fcs)
+        return cls(data)
 
     @classmethod
     def from_adata(cls, adata: ad.AnnData):
@@ -166,7 +188,7 @@ class Painter(QWidget):
         return cls(data)
 
     def configure_shortcuts(self) -> None:
-        configure_paint_shortcuts(self)
+        configure_paint_shortcuts(self)  # ty:ignore[invalid-argument-type]
 
         zoom_biplot_shortcut = QShortcut(QKeySequence('Space'), self)
         zoom_biplot_shortcut.activated.connect(self.zoom_plot)
@@ -199,24 +221,23 @@ class Painter(QWidget):
         self.state.loc[selection, 'color'] = color
 
     @record_action
-    def zap_color(self, color: Color, selection: pd.Index = None):
+    def zap_color(self, color: Color, selection: pd.Index | None = None):
         zappable_colors = self.state.loc[
             lambda x: x['color'].isin(COLOR_INFO[color].related_colors)
         ]
 
-        if selection is None:
-            selection = (
-                zappable_colors.index
-                if selection is None
-                else selection.intersection(zappable_colors.index)
-            )
+        selection = (
+            zappable_colors.index
+            if selection is None
+            else selection.intersection(zappable_colors.index)
+        )
 
         self.state.loc[selection, 'color'] = subtract_color_from_series(
             self.state.loc[selection, 'color'], color
         )
 
     @record_action
-    def exact_zap_color(self, color: Color, selection: pd.Index = None):
+    def exact_zap_color(self, color: Color, selection: pd.Index | None = None):
         if selection is None:
             self.state.loc[self.state['color'] == color, 'color'] = Color.GREY
         else:
@@ -231,7 +252,7 @@ class Painter(QWidget):
         self.state.loc[self.state['color'] != color, 'color'] = Color.GREY
 
     @record_action
-    def recall_state(self, slot: int, color: Color = None):
+    def recall_state(self, slot: int, color: Color | None = None):
         if (memory_state := self.memory_states[slot]) is None:
             return
 
@@ -241,11 +262,9 @@ class Painter(QWidget):
             self.state.update(memory_state.loc[lambda x: x['color'] == color])
 
     def _merge_state(self, slot: int):
-        if self.memory_states[slot] is not None:
+        if (state := self.memory_states[slot]) is not None:
             self.state.update(
-                self.memory_states[slot].loc[
-                    lambda x: self.state['visible'] & (x['color'] != Color.GREY)
-                ]
+                state.loc[lambda x: self.state['visible'] & (x['color'] != Color.GREY)]
             )
 
     @record_action
@@ -264,7 +283,7 @@ class Painter(QWidget):
         if clear:
             self.zap_all()
 
-    def append_state(self, slot: int, color: Color = None, clear: bool = False):
+    def append_state(self, slot: int, color: Color | None = None, clear: bool = False):
         if color is None:
             state = self.state.loc[lambda x: x['visible'] & (x['color'] != Color.GREY)]
         else:
@@ -273,7 +292,7 @@ class Painter(QWidget):
         if self.memory_states[slot] is None:
             self.memory_states[slot] = self.state.assign(color=Color.GREY)
 
-        self.memory_states[slot].update(state)
+        self.memory_states[slot].update(state)  # ty: ignore[missing-union-attribute]
         self.memorySlotUpdated.emit(slot, self.memory_states[slot])
 
         if clear:
@@ -365,6 +384,7 @@ class Painter(QWidget):
             :, self.data.adata.var['channel_type'] == 'fluoro'
         ].layers['xform']
         worker = pca_worker(arr)
+
         worker.signals.analysisFinished.connect(self.pca_finished)
 
         dialog = AnalysisProgressDialog('Running PCA decomposition...', '', 0, 0, self)
@@ -470,7 +490,7 @@ class Painter(QWidget):
         zoom = get_zoom_resolution()
         self.data.set_zoom(bins=zoom)
 
-    def layout_to_yaml(self) -> list[list[list[str, str]]]:
+    def layout_to_yaml(self) -> list[list[list[str | None] | None]]:
         return self.biplot_grid.to_yaml()
 
     def add_biplot_row(self, n_rows: int) -> None:
@@ -506,7 +526,7 @@ class Painter(QWidget):
         cursor_position = QCursor().pos()
         widget = QApplication.widgetAt(cursor_position)
         if isinstance(widget, DotPlot):
-            parent_widget: Biplot = widget.parentWidget()
+            parent_widget: Biplot = widget.parentWidget()  # ty: ignore[invalid-assignment]
             self.zoomTriggered.emit(
                 parent_widget.x_axis.channel, parent_widget.y_axis.channel
             )

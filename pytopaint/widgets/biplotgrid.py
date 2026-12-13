@@ -5,10 +5,11 @@
 
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+
 from functools import wraps
 
 import pandas as pd
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import Signal, Slot
 from PySide6.QtWidgets import QGridLayout
 
 from pytopaint.colors import Color
@@ -25,13 +26,14 @@ class BiplotGrid(QGridLayout):
     highlightsUpdated = Signal(list)
     highlightSizeChanged = Signal(int)
     updatePlot = Signal()
+    updateData = Signal(object, object, object)
     resizeTriggered = Signal(int)
     menuActionTriggered = Signal(int, dict)
 
     def __init__(
         self,
         data: FlowData,
-        state: pd.Series,
+        state: pd.DataFrame,
         active_color: Color,
         highlighted_colors: list[Color],
         highlight_size: int,
@@ -48,8 +50,6 @@ class BiplotGrid(QGridLayout):
 
         self.zoom_plot = None
         self.zoom_dialog = None
-
-        self.update_manager = BiplotUpdateManager(self)
 
         self.activeColorChanged.connect(self.update_active_color)
         self.highlightsUpdated.connect(self.update_highlighted_colors)
@@ -80,15 +80,15 @@ class BiplotGrid(QGridLayout):
 
         return wrapper
 
-    @Slot(object, object)
+    @Slot(object)
     def update_data(self, data: FlowData) -> None:
         self.data = data
-        self.update_manager.update_data(data)
+        self.updateData.emit(data.binned_df, data.axis_ticks, None)
 
     @Slot(object)
     def update_state(self, state: pd.DataFrame) -> None:
         self.state = state
-        self.update_manager.update_state(state)
+        self.updateData.emit(None, None, state)
 
     def new_biplot(
         self,
@@ -113,9 +113,9 @@ class BiplotGrid(QGridLayout):
 
     def connect_biplot_signals(self, biplot: Biplot) -> None:
         biplot.menuActionTriggered.connect(self.menuActionTriggered)
-        biplot.updateFinished.connect(self.update_manager.on_update_finished)
+        biplot.updateFinished.connect(self.on_update_finished)
         self.highlightsUpdated.connect(biplot.plot.update_highlighted_colors)
-        self.update_manager.updateData.connect(biplot.update_data)
+        self.updateData.connect(biplot.update_data)
         self.updatePlot.connect(biplot.plot.set_canvas)
         self.activeColorChanged.connect(biplot.activeColorChanged)
         biplot.removeTriggered.connect(self.remove_biplot)
@@ -127,7 +127,7 @@ class BiplotGrid(QGridLayout):
         self,
         biplot: Biplot,
         coords: tuple[int, int],
-    ) -> Biplot:
+    ) -> None:
         self.addWidget(biplot, *coords)
 
     @batch_update
@@ -191,43 +191,43 @@ class BiplotGrid(QGridLayout):
                     y_channel if y_channel in self.data.binned_df.columns else None
                 )
 
-                biplot: Biplot = layout_item.widget()
+                biplot: Biplot = layout_item.widget()  # ty: ignore[invalid-assignment]
                 biplot.set_axes(x_channel, y_channel)
             else:
                 self.add_biplot(self.new_biplot(channels), coords)
 
         for coords in filter(lambda x: x not in grid, current_biplot_coords):
-            self.remove_biplot(self.itemAtPosition(*coords).widget())
+            self.remove_biplot(self.itemAtPosition(*coords).widget())  # ty: ignore[missing-union-attribute]
 
     @property
     def rows(self) -> int:
         if self.count() == 0:
             return 0
-        return max(self.getItemPosition(i)[0] for i in range(self.count())) + 1
+        return max(self.getItemPosition(i)[0] for i in range(self.count())) + 1  # ty: ignore[not-subscriptable]
 
     @property
     def columns(self) -> int:
         if self.count() == 0:
             return 0
-        return max(self.getItemPosition(i)[1] for i in range(self.count())) + 1
+        return max(self.getItemPosition(i)[1] for i in range(self.count())) + 1  # ty: ignore[not-subscriptable]
 
-    def _to_dict(self) -> dict[tuple[int, int], tuple[str, str]]:
+    def _to_dict(self) -> dict[tuple[int, int], tuple[str | None, str | None]]:
         return {
             self._get_biplot_coords(i): self._get_biplot_channels(i)
             for i in range(self.count())
         }
 
-    def to_yaml(self) -> list[list[list[str, str]]]:
+    def to_yaml(self) -> list[list[list[str | None] | None]]:
         return dict_to_yaml(self._to_dict())
 
     def _get_biplot(self, index: int) -> Biplot:
-        return self.itemAt(index).widget()
+        return self.itemAt(index).widget()  # ty: ignore[invalid-explicit-return, missing-union-attribute]
 
-    def _get_biplot_channels(self, index: int) -> tuple[str, str]:
+    def _get_biplot_channels(self, index: int) -> tuple[str | None, str | None]:
         return self._get_biplot(index).channels
 
     def _get_biplot_coords(self, index: int) -> tuple[int, int]:
-        return self.getItemPosition(index)[:2]
+        return self.getItemPosition(index)[:2]  # ty: ignore[not-subscriptable]
 
     def position_empty(self, coords: tuple[int, int]):
         return self.itemAtPosition(*coords) is None
@@ -250,9 +250,6 @@ class BiplotGrid(QGridLayout):
 
     @Slot(str, str)
     def open_zoom(self, x_channel: str, y_channel: str) -> None:
-        if self.update_manager.running:
-            return
-
         biplot = Biplot(
             data=self.data.zoom_df,
             axis_ticks=self.data.zoom_axis_ticks,
@@ -273,7 +270,7 @@ class BiplotGrid(QGridLayout):
 
     @Slot()
     def close_zoom(self) -> None:
-        if self.update_manager.running:
+        if self.zoom_plot is None:
             return
 
         self.zoom_plot.close()
@@ -284,27 +281,16 @@ class BiplotGrid(QGridLayout):
     def plot_count(self) -> int:
         return self.count() + (self.zoom_plot is not None)
 
+    @property
+    def finished_processing(self) -> bool:
+        biplots_processing = not any(filter(lambda x: x.processing, self.get_biplots()))
+        return (
+            biplots_processing
+            if self.zoom_plot is None
+            else biplots_processing and not self.zoom_plot.processing
+        )
 
-class BiplotUpdateManager(QObject):
-    updateData = Signal(object, object, object)
-
-    def __init__(self, biplot_grid: BiplotGrid):
-        super().__init__()
-        self.finished_count = 0
-        self.biplot_grid = biplot_grid
-        self.running = False
-
-    def update_data(self, data: FlowData):
-        self.running = True
-        self.updateData.emit(data.binned_df, data.axis_ticks, None)
-
-    def update_state(self, state: pd.DataFrame):
-        self.running = True
-        self.updateData.emit(None, None, state)
-
+    @Slot()
     def on_update_finished(self):
-        self.finished_count += 1
-        if self.finished_count == self.biplot_grid.plot_count:
-            self.finished_count = 0
-            self.biplot_grid.update_plots()
-            self.running = False
+        if self.finished_processing:
+            self.update_plots()
