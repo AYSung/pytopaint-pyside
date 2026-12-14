@@ -1,12 +1,12 @@
 # -*- mode: python ; coding: utf-8 -*-
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, copy_metadata
 
 
 a = Analysis(
     ['pytopaint/main.py'],
     pathex=[],
     binaries=[],
-    datas=[('./pytopaint/resources', './pytopaint/resources')],
+    datas=[('./pytopaint/resources', './pytopaint/resources')] + copy_metadata('pynndescent'),
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
