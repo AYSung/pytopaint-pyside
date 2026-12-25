@@ -14,9 +14,9 @@ PHYSICAL_PARAMETERS = ['FSC-A', 'FSC-H', 'SSC-A', 'SSC-H', 'SSC-B-A', 'SSC-B-H']
 def sort_channels(channels: Iterable[str]) -> list[str]:
     light_scatter_channels = list(filter(lambda x: x in channels, PHYSICAL_PARAMETERS))
     cd_channels = sorted(
-        [channel for channel in channels if channel.startswith('CD')],
-        key=lambda s: int(re.match(r'CD(\d+) ?', s).group(1)),  # ty: ignore[missing-union-attribute]
+        [channel for channel in channels if channel.startswith('CD')], key=_cd_sort_key
     )
+
     non_cd_channels = sorted(
         [
             channel
@@ -30,12 +30,23 @@ def sort_channels(channels: Iterable[str]) -> list[str]:
     return light_scatter_channels + cd_channels + non_cd_channels + time_channel
 
 
+def _cd_sort_key(marker: str) -> int | float:
+    if (match := re.match(r'CD\D*(\d+) ?', marker)) is not None:
+        return int(match.group(1))
+    else:
+        return float('inf')
+
+
 def clean_marker_name(marker: str) -> str:
     if marker.startswith('CD'):
         if marker == 'CD45 RA' or marker == 'CD45 RO':
             return marker
+        elif (
+            cd_marker := re.match(r'(CD\D*\d+\w*(\/CD\D*\d+\w*)?) ?', marker)
+        ) is not None:
+            return cd_marker.group(1)
         else:
-            return re.match(r'(CD\d+\w*(\/CD\d+\w*)?) ?', marker).group(1)  # ty: ignore[missing-union-attribute]
+            return marker
     else:
         if 'lambda' in marker.lower():
             return 'Lambda'

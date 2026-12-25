@@ -6,6 +6,7 @@
 # You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import re
+import traceback
 from collections.abc import Iterable
 from io import BytesIO
 from itertools import chain
@@ -121,9 +122,9 @@ class IOManager(QObject):
             try:
                 painter = self.file_parsers[file.suffix.lower()](file)
                 painters.append(painter)
-            except ValueError as e:
+            except Exception:
                 print(f'Error opening {file}')
-                print(e)
+                traceback.print_exc()
             finally:
                 progress.setValue(i)
                 QApplication.processEvents()

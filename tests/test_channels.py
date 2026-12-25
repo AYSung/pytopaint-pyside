@@ -1,4 +1,4 @@
-from pytopaint.channels import clean_marker_name, sort_channels
+from pytopaint.channels import _cd_sort_key, clean_marker_name, sort_channels
 
 
 def test_clean_marker_name():
@@ -51,3 +51,11 @@ def test_sort_channels():
         'Lambda',
         'Time',
     ]
+
+
+def test_cd_sort_key():
+    assert _cd_sort_key('CD1a') == 1
+    assert _cd_sort_key('CD11c') == 11
+    assert _cd_sort_key('CD 11c') == 11
+    assert _cd_sort_key('CD45') == 45
+    assert _cd_sort_key('lambda') == float('inf')
