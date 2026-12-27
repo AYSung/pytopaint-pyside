@@ -4,6 +4,7 @@ from pytopaint.io import (
     IOPaths,
     _contains_filter_string,
     _is_valid_filetype,
+    _painter_sort_key,
     _scrub_metadata,
     filter_valid_files,
     get_child_files,
@@ -128,3 +129,21 @@ def test_scrub_metadata():
         'p1r': 'test',
         'P13R': 'test',
     }
+
+
+def test_painter_sort_key():
+    assert _painter_sort_key('B CELL') == (0, 'B CELL')
+    assert _painter_sort_key('CUSTOM1') == (float('inf'), 'CUSTOM1')
+    assert _painter_sort_key('VS38c') == (5, 'VS38C')
+
+    assert sorted(
+        ['CUSTOM2', 'CUSTOM1', 'AML-MDS', 'B CELL', 'BMS', 'T CELL'],
+        key=_painter_sort_key,
+    ) == [
+        'B CELL',
+        'T CELL',
+        'BMS',
+        'AML-MDS',
+        'CUSTOM1',
+        'CUSTOM2',
+    ]

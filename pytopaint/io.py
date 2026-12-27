@@ -129,7 +129,7 @@ class IOManager(QObject):
                 progress.setValue(i)
                 QApplication.processEvents()
 
-        self.filesOpened.emit(painters)
+        self.filesOpened.emit(sort_painters(painters))
         self.finished.emit(True)
 
     @Slot()
@@ -364,3 +364,42 @@ def _scrub_metadata(metadata: dict[str, str]) -> dict[str, str]:
         in flowio.fcs_keywords.FCS_STANDARD_REQUIRED_KEYWORDS + ['spill', 'spillover']
         or (re.search(r'p\d+r', k, re.IGNORECASE))
     }
+
+
+def sort_painters(painters: list[Painter]) -> list[Painter]:
+    return sorted(
+        painters,
+        key=lambda x: _painter_sort_key(x.data.tube),
+    )
+
+
+TUBE_SORT_KEYS = {
+    k: i
+    for i, k in enumerate(
+        [
+            'B CELL',
+            'T CELL',
+            'BMS',
+            'AML-MDS',
+            'MMIC',
+            'VS38C',
+            'BLL-REFLEX MRD TUBE',
+            'CART-19 TUBE 3',
+            'CART-19 TUBE 4',
+            'T-ALL REFLEX TUBE',
+            'BM T-LL REFLEX TUBE',
+            'MPO TUBE',
+            'MPO ISO',
+            'TDT TUBE',
+            'TDT ISO',
+            'CLL REFLEX TUBE',
+            'HC REFLEX TUBE',
+            'MYCOSIS TUBE',
+            'HES TUBE',
+        ]
+    )
+}
+
+
+def _painter_sort_key(tube: str) -> tuple[int | float, str]:
+    return (TUBE_SORT_KEYS.get(tube.upper(), float('inf')), tube.upper())
