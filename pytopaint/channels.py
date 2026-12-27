@@ -13,38 +13,32 @@ PHYSICAL_PARAMETERS = ['FSC-A', 'FSC-H', 'SSC-A', 'SSC-H', 'SSC-B-A', 'SSC-B-H']
 
 def sort_channels(channels: Iterable[str]) -> list[str]:
     light_scatter_channels = list(filter(lambda x: x in channels, PHYSICAL_PARAMETERS))
-    cd_channels = sorted(
-        [channel for channel in channels if channel.startswith('CD')], key=_cd_sort_key
-    )
-
-    non_cd_channels = sorted(
+    marker_channels = sorted(
         [
             channel
             for channel in channels
-            if not channel.startswith('CD')
-            and channel not in PHYSICAL_PARAMETERS + ['Time']
-        ]
+            if channel not in PHYSICAL_PARAMETERS + ['Time']
+        ],
+        key=_cd_sort_key,
     )
     time_channel = ['Time'] if 'Time' in channels else []
 
-    return light_scatter_channels + cd_channels + non_cd_channels + time_channel
+    return light_scatter_channels + marker_channels + time_channel
 
 
-def _cd_sort_key(marker: str) -> int | float:
-    if (match := re.match(r'CD\D*(\d+) ?', marker)) is not None:
-        return int(match.group(1))
+def _cd_sort_key(marker: str) -> tuple[int | float, str]:
+    if (match := re.match(r'CD(\d+) ?', marker)) is not None:
+        return (int(match.group(1)), marker)
     else:
-        return float('inf')
+        return (float('inf'), marker)
 
 
 def clean_marker_name(marker: str) -> str:
     if marker.startswith('CD'):
         if marker == 'CD45 RA' or marker == 'CD45 RO':
             return marker
-        elif (
-            cd_marker := re.match(r'(CD\D*\d+\w*(\/CD\D*\d+\w*)?) ?', marker)
-        ) is not None:
-            return cd_marker.group(1)
+        elif cd_markers := re.findall(r'CD\D*(\d+\w*)', marker):
+            return '/'.join([f'CD{cd_marker}' for cd_marker in cd_markers])
         else:
             return marker
     else:
