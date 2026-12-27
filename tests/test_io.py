@@ -6,6 +6,7 @@ from pytopaint.io import (
     _is_valid_filetype,
     _painter_sort_key,
     _scrub_metadata,
+    extract_case_number,
     filter_valid_files,
     get_child_files,
 )
@@ -147,3 +148,10 @@ def test_painter_sort_key():
         'CUSTOM1',
         'CUSTOM2',
     ]
+
+
+def test_extract_case_number():
+    assert extract_case_number('24 1234') == 'IP24-1234'
+    assert extract_case_number('26-1234') == 'IP26-1234'
+    assert extract_case_number('22-1234 abcd') == 'IP22-1234'
+    assert extract_case_number('test directory') == ''

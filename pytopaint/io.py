@@ -296,14 +296,13 @@ class IOManager(QObject):
             else:
                 return
 
-        case_numbers = {tube.data.case_id for tube in tubes}
-        default_export_name = case_numbers.pop() if len(case_numbers) == 1 else ''
         export_dir = self.saved_paths.last_case_dir
+        case_number = extract_case_number(Path(export_dir).name)
 
         file_path, _ = QFileDialog.getSaveFileName(
             parent=None,
             caption='Export PDF Report',
-            dir=export_dir + f'/{default_export_name}',
+            dir=export_dir + f'/{case_number}',
             filter='PDF (*.pdf)',
         )
 
@@ -364,6 +363,14 @@ def _scrub_metadata(metadata: dict[str, str]) -> dict[str, str]:
         in flowio.fcs_keywords.FCS_STANDARD_REQUIRED_KEYWORDS + ['spill', 'spillover']
         or (re.search(r'p\d+r', k, re.IGNORECASE))
     }
+
+
+def extract_case_number(dir: str) -> str:
+    match = re.search(r'(\d{2})\D(\d{4}) ?.*', dir)
+    if match is None:
+        return ''
+    else:
+        return f'IP{match.group(1)}-{match.group(2)}'
 
 
 def sort_painters(painters: list[Painter]) -> list[Painter]:
