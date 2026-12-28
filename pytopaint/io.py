@@ -110,7 +110,13 @@ class IOManager(QObject):
         self.saved_paths.reset_case_dir()
 
     def open_files(self, files: list[Path]) -> None:
-        progress = QProgressDialog('Opening files...', 'Cancel', 0, len(files), None)
+        progress = QProgressDialog(
+            'Opening files...',
+            'Cancel',
+            0,
+            len(files),
+            self.parent(),  # ty: ignore[invalid-argument-type]
+        )
         painters = []
 
         progress.open()
@@ -129,7 +135,7 @@ class IOManager(QObject):
                 progress.setValue(i)
                 QApplication.processEvents()
 
-        self.filesOpened.emit(painters)
+        self.filesOpened.emit(sort_painters(painters))
         self.finished.emit(True)
 
     @Slot()
@@ -296,14 +302,13 @@ class IOManager(QObject):
             else:
                 return
 
-        case_numbers = {tube.data.case_id for tube in tubes}
-        default_export_name = case_numbers.pop() if len(case_numbers) == 1 else ''
         export_dir = self.saved_paths.last_case_dir
+        case_number = extract_case_number(Path(export_dir).name)
 
         file_path, _ = QFileDialog.getSaveFileName(
             parent=None,
             caption='Export PDF Report',
-            dir=export_dir + f'/{default_export_name}',
+            dir=export_dir + f'/{case_number}',
             filter='PDF (*.pdf)',
         )
 
@@ -364,3 +369,50 @@ def _scrub_metadata(metadata: dict[str, str]) -> dict[str, str]:
         in flowio.fcs_keywords.FCS_STANDARD_REQUIRED_KEYWORDS + ['spill', 'spillover']
         or (re.search(r'p\d+r', k, re.IGNORECASE))
     }
+
+
+def extract_case_number(dir: str) -> str:
+    match = re.search(r'(\d{2})\D(\d{4}) ?.*', dir)
+    if match is None:
+        return ''
+    else:
+        return f'IP{match.group(1)}-{match.group(2)}'
+
+
+def sort_painters(painters: list[Painter]) -> list[Painter]:
+    return sorted(
+        painters,
+        key=lambda x: _painter_sort_key(x.data.tube),
+    )
+
+
+TUBE_SORT_KEYS = {
+    k: i
+    for i, k in enumerate(
+        [
+            'B CELL',
+            'T CELL',
+            'BMS',
+            'AML-MDS',
+            'MMIC',
+            'VS38C',
+            'BLL-REFLEX MRD TUBE',
+            'CART-19 TUBE 3',
+            'CART-19 TUBE 4',
+            'T-ALL REFLEX TUBE',
+            'BM T-LL REFLEX TUBE',
+            'MPO TUBE',
+            'MPO ISO',
+            'TDT TUBE',
+            'TDT ISO',
+            'CLL REFLEX TUBE',
+            'HC REFLEX TUBE',
+            'MYCOSIS TUBE',
+            'HES TUBE',
+        ]
+    )
+}
+
+
+def _painter_sort_key(tube: str) -> tuple[int | float, str]:
+    return (TUBE_SORT_KEYS.get(tube.upper(), float('inf')), tube.upper())

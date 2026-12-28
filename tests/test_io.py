@@ -4,7 +4,9 @@ from pytopaint.io import (
     IOPaths,
     _contains_filter_string,
     _is_valid_filetype,
+    _painter_sort_key,
     _scrub_metadata,
+    extract_case_number,
     filter_valid_files,
     get_child_files,
 )
@@ -128,3 +130,28 @@ def test_scrub_metadata():
         'p1r': 'test',
         'P13R': 'test',
     }
+
+
+def test_painter_sort_key():
+    assert _painter_sort_key('B CELL') == (0, 'B CELL')
+    assert _painter_sort_key('CUSTOM1') == (float('inf'), 'CUSTOM1')
+    assert _painter_sort_key('VS38c') == (5, 'VS38C')
+
+    assert sorted(
+        ['CUSTOM2', 'CUSTOM1', 'AML-MDS', 'B CELL', 'BMS', 'T CELL'],
+        key=_painter_sort_key,
+    ) == [
+        'B CELL',
+        'T CELL',
+        'BMS',
+        'AML-MDS',
+        'CUSTOM1',
+        'CUSTOM2',
+    ]
+
+
+def test_extract_case_number():
+    assert extract_case_number('24 1234') == 'IP24-1234'
+    assert extract_case_number('26-1234') == 'IP26-1234'
+    assert extract_case_number('22-1234 abcd') == 'IP22-1234'
+    assert extract_case_number('test directory') == ''

@@ -53,7 +53,7 @@ class PainterTabs(QTabWidget):
 
     @Slot(object)
     def add_painters(self, painters: list[Painter]):
-        for painter in sort_painters(painters):
+        for painter in painters:
             self.add_painter(painter)
         self.setCurrentIndex(self.count() - len(painters))
 
@@ -79,31 +79,3 @@ class PainterTabs(QTabWidget):
             text = 'Welcome to PytoPaint!\n\nOpen files / directories by dragging and dropping into this window or via the File menu'
 
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
-
-
-def sort_painters(painters: list[Painter]):
-    TUBE_ORDER = [
-        'B CELL',
-        'T CELL',
-        'BMS',
-        'AML-MDS',
-        'MMIC',
-        'VS38C',
-        'BLL-REFLEX MRD TUBE',
-        'CART-19 TUBE 3',
-        'CART-19 TUBE 4',
-        'T-ALL REFLEX TUBE',
-        'BM T-LL REFLEX TUBE',
-        'MPO TUBE',
-        'MPO ISO',
-        'TDT TUBE',
-        'TDT ISO',
-        'CLL REFLEX TUBE',
-        'HC REFLEX TUBE',
-        'MYCOSIS TUBE',
-        'HES TUBE',
-    ]
-    SORT_KEYS = {k: i for i, k in enumerate(TUBE_ORDER)}
-    return sorted(
-        painters, key=lambda x: SORT_KEYS.get(x.data.tube.upper(), float('inf'))
-    )
