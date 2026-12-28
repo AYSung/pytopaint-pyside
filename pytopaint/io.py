@@ -110,7 +110,13 @@ class IOManager(QObject):
         self.saved_paths.reset_case_dir()
 
     def open_files(self, files: list[Path]) -> None:
-        progress = QProgressDialog('Opening files...', 'Cancel', 0, len(files), None)
+        progress = QProgressDialog(
+            'Opening files...',
+            'Cancel',
+            0,
+            len(files),
+            self.parent(),  # ty: ignore[invalid-argument-type]
+        )
         painters = []
 
         progress.open()
